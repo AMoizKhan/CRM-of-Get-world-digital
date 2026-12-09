@@ -1,0 +1,89 @@
+import Link from "next/link";
+import { DataTable } from "@/components/layout/data-table";
+import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
+import { PageHeader } from "@/components/layout/page-header";
+import { StatusBadge } from "@/components/ui/badge";
+import { requireUser } from "@/lib/auth/session";
+import { formatDate } from "@/lib/dates";
+import { can } from "@/lib/permissions/access";
+import { listClients } from "@/lib/services/clients";
+import { one, parsePage } from "@/lib/utils";
+
+const statuses = [
+  { value: "ACTIVE", label: "Active" },
+  { value: "INACTIVE", label: "Inactive" },
+  { value: "PROSPECT", label: "Prospect" },
+  { value: "ARCHIVED", label: "Archived" },
+];
+
+export default async function ClientsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const user = await requireUser();
+  if (!can(user, "clients.read")) return <Forbidden />;
+  const params = await searchParams;
+  const q = one(params.q) || "";
+  const status = one(params.status) || "";
+  const { page, pageSize, skip } = parsePage(one(params.page));
+  const { items, total } = await listClients(user, { q, status, skip, pageSize });
+  const query = new URLSearchParams();
+  if (q) query.set("q", q);
+  if (status) query.set("status", status);
+
+  return (
+    <div>
+      <PageHeader
+        title="Clients"
+        description="Companies and people GetWorld Digital works with."
+        crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Clients" }]}
+        action={
+          can(user, "clients.create") ? (
+            <Link href="/dashboard/clients/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+              Add client
+            </Link>
+          ) : null
+        }
+      />
+      <Filters q={q} status={status} statuses={statuses} />
+      <div className="mb-3 text-right">
+        <a href="/api/clients/export" className="text-sm font-medium text-primary hover:underline">
+          Export CSV
+        </a>
+      </div>
+      {items.length === 0 ? (
+        <EmptyState title="No clients yet" body="Add a client to start tracking projects, tickets, and invoices." />
+      ) : (
+        <DataTable columns={["Name", "Company", "Contact", "Location", "Status", "Created", ""]}>
+          {items.map((client) => (
+            <tr key={client.id}>
+              <td className="px-4 py-3 font-medium">{client.name}</td>
+              <td className="px-4 py-3">{client.companyName || "—"}</td>
+              <td className="px-4 py-3">
+                <div>{client.email || "—"}</div>
+                <div className="text-xs text-muted">{client.phone}</div>
+              </td>
+              <td className="px-4 py-3">{[client.city, client.country].filter(Boolean).join(", ") || "—"}</td>
+              <td className="px-4 py-3">
+                <StatusBadge status={client.status} />
+              </td>
+              <td className="px-4 py-3">{formatDate(client.createdAt)}</td>
+              <td className="px-4 py-3 text-right">
+                <Link href={`/dashboard/clients/${client.id}`} className="mr-3 text-primary">
+                  View
+                </Link>
+                {can(user, "clients.update") ? (
+                  <Link href={`/dashboard/clients/${client.id}/edit`} className="text-primary">
+                    Edit
+                  </Link>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      <Pagination page={page} total={total} pageSize={pageSize} query={query.toString()} />
+    </div>
+  );
+}

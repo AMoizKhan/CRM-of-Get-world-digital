@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GetWorld Digital CRM
 
-## Getting Started
+Internal CRM for clients, delivery, support, and finance. The app uses Next.js, Prisma, and PostgreSQL. Every protected page and mutation checks the signed-in user and their permissions on the server.
 
-First, run the development server:
+## Requirements
+
+- Node.js 22
+- PostgreSQL 17 or 18
+
+## Local setup
+
+1. Copy environment variables:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+copy .env.example .env
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. Set `DATABASE_URL`, `SESSION_PEPPER` (at least 16 random characters), `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD` (at least 12 characters). Do not commit `.env`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+3. Create the database and apply migrations:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm install
+npx prisma migrate deploy
+npx prisma db seed
+npm run dev
+```
 
-## Learn More
+`prisma migrate dev` is for creating new migrations during development. Production should run `prisma migrate deploy` only.
 
-To learn more about Next.js, take a look at the following resources:
+A helper script, `scripts/dev-postgres.ps1`, can initialize a local PostgreSQL cluster on port 5433 when the official binaries are available at `PG_HOME` (default `C:\Users\m\pgsql-17\pgsql`). If PostgreSQL is already installed, point `DATABASE_URL` at that server instead. `docker-compose.yml` starts PostgreSQL 17 on port 5432.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Local development login
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+After seeding with `SEED_DEMO=true`, the Super Admin is the address in `SEED_ADMIN_EMAIL`. Demo staff accounts are `admin@getworld.digital` and `member@getworld.digital`. Their password is `SEED_DEMO_PASSWORD`, or `Demo-Team-Only-2026!` when that variable is unset. Demo data is refused when `NODE_ENV=production`.
 
-## Deploy on Vercel
+## Roles
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Permissions are stored in the database and checked in services, not only in the sidebar.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **SUPER_ADMIN** has every permission, including company settings and role management.
+- **ADMIN** can run the business but cannot create, edit, or deactivate a Super Admin, and cannot change the Super Admin permission set.
+- **TEAM_MEMBER** sees assigned projects, tasks, and tickets. Financial pages stay hidden and the services reject those reads.
+
+Users cannot change their own role. The last active Super Admin cannot be deactivated.
+
+## Security notes
+
+- Passwords are hashed with bcrypt.
+- Session tokens are random, stored only as a SHA-256 hash, and kept in an HttpOnly, SameSite=Lax cookie. Logout deletes the session row.
+- Login attempts are rate limited and an account locks for 15 minutes after repeated failures.
+- Password reset links expire after one hour and work once. Using one revokes existing sessions.
+- Next.js 16 uses `src/proxy.ts` for the early redirect that used to live in `middleware.ts`. That file only checks that a session cookie exists. Layouts, server actions, and route handlers validate the session and permissions again.
+- Money is calculated with decimal arithmetic. Recording a payment and updating the invoice balance happen in one database transaction. A repeated idempotency key does not apply the payment twice.
+- Uploads are limited to 10 MB and a small set of document types. Files are stored outside `public` and downloaded through an authorized route.
+- Audit logs are append-only. The application has no action that edits or deletes them.
+
+## Email and scheduled reminders
+
+Invoice email is sent only when `SMTP_HOST` is set. Otherwise the action returns a clear message and does not pretend the message was sent. In development, password-reset links are printed in the server log when SMTP is not configured.
+
+`POST /api/cron/notifications` with `Authorization: Bearer $CRON_SECRET` creates deadline reminders. Opening the dashboard also refreshes reminders for the signed-in user.
+
+## Tests
+
+```bash
+npm test
+```
+
+The unit tests cover invoice math, partial payments, and the rules that stop admins from creating Super Admins and stop team members from reading finances.
+
+## Production
+
+- Use a least-privilege PostgreSQL user.
+- Set a unique `SESSION_PEPPER`, `CRON_SECRET`, and admin password.
+- Serve the app over HTTPS so the session cookie `Secure` flag is effective.
+- Run `npx prisma migrate deploy` before starting the server.
+- Keep `storage/uploads` on private disk. It is not served as a public folder.

@@ -1,0 +1,118 @@
+import "server-only";
+import { cache } from "react";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { can, canAny } from "@/lib/permissions/access";
+import type { CurrentUser } from "@/types/auth";
+import { hashToken, newToken, SESSION_COOKIE, SESSION_HOURS } from "./tokens";
+
+function cookieOptions(expires: Date) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    expires,
+  };
+}
+
+export function safeNextPath(value: string | null | undefined) {
+  if (!value || !value.startsWith("/dashboard") || value.startsWith("//") || value.includes("\\")) {
+    return "/dashboard";
+  }
+  return value;
+}
+
+export async function createSession(userId: string) {
+  const token = newToken();
+  const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
+  const headerStore = await headers();
+  await prisma.userSession.create({
+    data: {
+      userId,
+      tokenHash: hashToken(token),
+      expiresAt,
+      userAgent: headerStore.get("user-agent")?.slice(0, 255) ?? null,
+      ipAddress: clientIp(headerStore),
+    },
+  });
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, token, cookieOptions(expiresAt));
+}
+
+export async function destroySession() {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await prisma.userSession.deleteMany({ where: { tokenHash: hashToken(token) } });
+  }
+  jar.delete(SESSION_COOKIE);
+}
+
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+
+  const session = await prisma.userSession.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: {
+      user: {
+        include: {
+          role: {
+            include: { permissions: { include: { permission: { select: { key: true } } } } },
+          },
+        },
+      },
+    },
+  });
+
+  if (!session || session.expiresAt.getTime() <= Date.now()) {
+    if (session) await prisma.userSession.delete({ where: { id: session.id } }).catch(() => undefined);
+    return null;
+  }
+
+  const user = session.user;
+  if (user.deletedAt || user.status !== "ACTIVE") return null;
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    designation: user.designation,
+    department: user.department,
+    status: user.status,
+    roleId: user.roleId,
+    role: user.role.name,
+    permissions: user.role.permissions.map((item) => item.permission.key),
+    timezone: user.timezone,
+  };
+});
+
+export async function requireUser() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return user;
+}
+
+export async function authorize(permission: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Your session has expired. Sign in again." };
+  if (!can(user, permission)) return { ok: false as const, error: "You do not have permission to do that." };
+  return { ok: true as const, user };
+}
+
+export async function authorizeAny(permissions: string[]) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Your session has expired. Sign in again." };
+  if (!canAny(user, permissions)) return { ok: false as const, error: "You do not have permission to do that." };
+  return { ok: true as const, user };
+}
+
+export function clientIp(headerStore: Headers) {
+  const forwarded = headerStore.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0]?.trim().slice(0, 64) || null;
+  return headerStore.get("x-real-ip")?.slice(0, 64) ?? null;
+}
