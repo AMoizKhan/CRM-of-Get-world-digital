@@ -18,7 +18,9 @@ const ALLOWED = new Map<string, string>([
 ]);
 
 export function uploadRoot() {
-  return path.resolve(process.env.UPLOAD_DIR || path.join(process.cwd(), "storage", "uploads"));
+  return path.resolve(
+    /*turbopackIgnore: true*/ process.env.UPLOAD_DIR || path.join(process.cwd(), "storage", "uploads"),
+  );
 }
 
 export async function saveUpload(file: File) {
@@ -47,5 +49,5 @@ export async function readStoredFile(storedName: string) {
   const root = uploadRoot();
   const fullPath = path.resolve(root, storedName);
   if (!fullPath.startsWith(`${root}${path.sep}`)) throw new Error("Invalid file.");
-  return readFile(fullPath);
+  return readFile(/*turbopackIgnore: true*/ fullPath);
 }
