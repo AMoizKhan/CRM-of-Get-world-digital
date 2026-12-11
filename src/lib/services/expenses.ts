@@ -69,26 +69,30 @@ export async function listExpenses(
 ) {
   assertCan(user, "expenses.read");
   const where = whereFor(query);
-  const [items, total] = await Promise.all([
-    prisma.expense.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      select: {
-        id: true,
-        title: true,
-        category: true,
-        amount: true,
-        date: true,
-        method: true,
-        archivedAt: true,
-        createdBy: { select: { name: true } },
-      },
-    }),
-    prisma.expense.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.expense.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+        select: {
+          id: true,
+          title: true,
+          category: true,
+          amount: true,
+          date: true,
+          method: true,
+          archivedAt: true,
+          createdBy: { select: { name: true } },
+        },
+      }),
+      prisma.expense.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getExpense(user: CurrentUser, id: string) {

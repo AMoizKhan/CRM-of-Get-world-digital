@@ -133,27 +133,31 @@ export async function syncInvoiceFromPayments(
 export async function listInvoices(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   assertCan(user, "invoices.read");
   const where = whereFor(query);
-  const [items, total] = await Promise.all([
-    prisma.invoice.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
-      select: {
-        id: true,
-        number: true,
-        issueDate: true,
-        dueDate: true,
-        currency: true,
-        total: true,
-        balanceDue: true,
-        status: true,
-        client: { select: { id: true, name: true, companyName: true } },
-      },
-    }),
-    prisma.invoice.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.invoice.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
+        select: {
+          id: true,
+          number: true,
+          issueDate: true,
+          dueDate: true,
+          currency: true,
+          total: true,
+          balanceDue: true,
+          status: true,
+          client: { select: { id: true, name: true, companyName: true } },
+        },
+      }),
+      prisma.invoice.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getInvoice(user: CurrentUser, id: string) {

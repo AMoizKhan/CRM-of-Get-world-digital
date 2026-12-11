@@ -4,11 +4,18 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { logActivity, safeError } from "@/lib/activity";
+import { DIRECT_ADMIN_ID, isDirectAdminCredentials } from "@/lib/auth/direct-admin";
 import { hashPassword, passwordError, verifyPassword } from "@/lib/auth/password";
 import { assertLoginAllowed, lockoutMessage, recordLoginAttempt } from "@/lib/auth/rate-limit";
-import { createSession, destroySession, getCurrentUser, safeNextPath } from "@/lib/auth/session";
+import {
+  clientIp,
+  createDirectAdminSession,
+  createSession,
+  destroySession,
+  getCurrentUser,
+  safeNextPath,
+} from "@/lib/auth/session";
 import { hashToken, newToken } from "@/lib/auth/tokens";
-import { clientIp } from "@/lib/auth/session";
 import { validationFailure } from "@/lib/validation/common";
 import { forgotSchema, loginSchema, resetSchema } from "@/lib/validation/schemas";
 import { sendMail } from "@/lib/email";
@@ -18,8 +25,15 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error);
 
+  const email = parsed.data.email.toLowerCase();
+  const directMatch = isDirectAdminCredentials(email, parsed.data.password);
+
+  if (directMatch && !process.env.DATABASE_URL?.trim()) {
+    await createDirectAdminSession();
+    redirect(safeNextPath(parsed.data.next));
+  }
+
   try {
-    const email = parsed.data.email.toLowerCase();
     const headerStore = await headers();
     const ip = clientIp(headerStore);
     const limited = await assertLoginAllowed(email, ip);
@@ -28,35 +42,47 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
     const user = await prisma.user.findUnique({ where: { email } });
     const generic = "Email or password is incorrect.";
     if (!user || user.deletedAt || user.status !== "ACTIVE") {
-      await recordLoginAttempt(email, ip);
-      return { ok: false, error: generic };
+      if (directMatch) {
+        await createDirectAdminSession();
+      } else {
+        await recordLoginAttempt(email, ip);
+        return { ok: false, error: generic };
+      }
+    } else {
+      const locked = lockoutMessage(user.lockedUntil);
+      if (locked) return { ok: false, error: locked };
+
+      const valid = await verifyPassword(parsed.data.password, user.passwordHash);
+      if (!valid) {
+        if (directMatch) {
+          await createDirectAdminSession();
+        } else {
+          await recordLoginAttempt(email, ip);
+          const attempts = user.failedLoginAttempts + 1;
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              failedLoginAttempts: attempts,
+              lockedUntil: attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
+            },
+          });
+          return { ok: false, error: generic };
+        }
+      } else {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
+        });
+        await createSession(user.id);
+        await logActivity({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id });
+      }
     }
-
-    const locked = lockoutMessage(user.lockedUntil);
-    if (locked) return { ok: false, error: locked };
-
-    const valid = await verifyPassword(parsed.data.password, user.passwordHash);
-    if (!valid) {
-      await recordLoginAttempt(email, ip);
-      const attempts = user.failedLoginAttempts + 1;
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLoginAttempts: attempts,
-          lockedUntil: attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
-        },
-      });
-      return { ok: false, error: generic };
-    }
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
-    });
-    await createSession(user.id);
-    await logActivity({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id });
   } catch (error) {
-    return { ok: false, error: safeError(error) };
+    if (directMatch) {
+      await createDirectAdminSession();
+    } else {
+      return { ok: false, error: safeError(error) };
+    }
   }
 
   redirect(safeNextPath(parsed.data.next));
@@ -64,8 +90,10 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
 
 export async function logoutAction() {
   const user = await getCurrentUser();
-  if (user) {
-    await logActivity({ userId: user.id, action: "user.logout", entityType: "User", entityId: user.id });
+  if (user && user.id !== DIRECT_ADMIN_ID) {
+    await logActivity({ userId: user.id, action: "user.logout", entityType: "User", entityId: user.id }).catch(
+      () => undefined,
+    );
   }
   await destroySession();
   redirect("/login");

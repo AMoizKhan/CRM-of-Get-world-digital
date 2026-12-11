@@ -54,7 +54,8 @@ export async function listCalendarItems(user: CurrentUser, view: string, dateIso
   if (!can(user, "calendar.read")) throw new Error("You do not have permission to do that.");
   const { start, end } = rangeForView(view, dateIso);
 
-  const events = await prisma.calendarEvent.findMany({
+  try {
+    const events = await prisma.calendarEvent.findMany({
     where: {
       startAt: { lte: end },
       endAt: { gte: start },
@@ -174,7 +175,10 @@ export async function listCalendarItems(user: CurrentUser, view: string, dateIso
     });
   }
 
-  return items.sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    return items.sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  } catch {
+    return [];
+  }
 }
 
 export async function getCalendarEvent(user: CurrentUser, id: string) {

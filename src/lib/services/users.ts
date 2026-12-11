@@ -49,17 +49,21 @@ export async function listTeam(
 ) {
   if (!can(user, "team.read")) throw new Error("You do not have permission to do that.");
   const where = whereFor(query, true);
-  const [items, total] = await Promise.all([
-    prisma.user.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { name: "asc" },
-      select: profileSelect,
-    }),
-    prisma.user.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { name: "asc" },
+        select: profileSelect,
+      }),
+      prisma.user.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function listUsers(
@@ -68,17 +72,21 @@ export async function listUsers(
 ) {
   if (!can(user, "users.read")) throw new Error("You do not have permission to do that.");
   const where = whereFor(query, false);
-  const [items, total] = await Promise.all([
-    prisma.user.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { createdAt: "desc" },
-      select: profileSelect,
-    }),
-    prisma.user.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { createdAt: "desc" },
+        select: profileSelect,
+      }),
+      prisma.user.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getTeamMember(user: CurrentUser, id: string) {

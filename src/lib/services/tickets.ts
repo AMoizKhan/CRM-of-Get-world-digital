@@ -43,28 +43,32 @@ export async function listTickets(
     throw new Error("You do not have permission to do that.");
   }
   const where = ticketWhere(user, listExtra(query));
-  const [items, total] = await Promise.all([
-    prisma.ticket.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        number: true,
-        subject: true,
-        status: true,
-        priority: true,
-        dueDate: true,
-        createdAt: true,
-        assignee: { select: { id: true, name: true } },
-        client: { select: { id: true, name: true } },
-        project: { select: { id: true, name: true, code: true } },
-      },
-    }),
-    prisma.ticket.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.ticket.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          number: true,
+          subject: true,
+          status: true,
+          priority: true,
+          dueDate: true,
+          createdAt: true,
+          assignee: { select: { id: true, name: true } },
+          client: { select: { id: true, name: true } },
+          project: { select: { id: true, name: true, code: true } },
+        },
+      }),
+      prisma.ticket.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getTicket(user: CurrentUser, id: string) {

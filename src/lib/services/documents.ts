@@ -51,29 +51,33 @@ export async function listDocuments(
   query: { q?: string; category?: string; skip: number; pageSize: number },
 ) {
   const where = documentListWhere(user, query);
-  const [items, total] = await Promise.all([
-    prisma.document.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        originalName: true,
-        category: true,
-        mimeType: true,
-        size: true,
-        createdAt: true,
-        uploadedBy: { select: { id: true, name: true } },
-        client: { select: { id: true, name: true } },
-        project: { select: { id: true, name: true, code: true } },
-        task: { select: { id: true, title: true } },
-        ticket: { select: { id: true, number: true, subject: true } },
-      },
-    }),
-    prisma.document.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.document.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          originalName: true,
+          category: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
+          uploadedBy: { select: { id: true, name: true } },
+          client: { select: { id: true, name: true } },
+          project: { select: { id: true, name: true, code: true } },
+          task: { select: { id: true, title: true } },
+          ticket: { select: { id: true, number: true, subject: true } },
+        },
+      }),
+      prisma.document.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function canAccessDocument(user: CurrentUser, id: string) {

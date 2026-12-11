@@ -59,26 +59,30 @@ export async function listTasks(
     extra.status = { notIn: ["COMPLETED", "CANCELLED"] };
   }
   const where = taskWhere(user, extra);
-  const [items, total] = await Promise.all([
-    prisma.task.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: [{ deadline: "asc" }, { createdAt: "desc" }],
-      select: {
-        id: true,
-        title: true,
-        status: true,
-        priority: true,
-        deadline: true,
-        createdAt: true,
-        assignee: { select: { id: true, name: true } },
-        project: { select: { id: true, name: true, code: true } },
-      },
-    }),
-    prisma.task.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.task.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: [{ deadline: "asc" }, { createdAt: "desc" }],
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          priority: true,
+          deadline: true,
+          createdAt: true,
+          assignee: { select: { id: true, name: true } },
+          project: { select: { id: true, name: true, code: true } },
+        },
+      }),
+      prisma.task.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getTask(user: CurrentUser, id: string) {

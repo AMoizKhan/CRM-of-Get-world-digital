@@ -57,29 +57,33 @@ async function assertUniqueCode(tx: Prisma.TransactionClient, code: string, excl
 export async function listProjects(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   if (!canListProjects(user)) throw new Error("You do not have permission to do that.");
   const where = listWhere(user, query);
-  const [items, total] = await Promise.all([
-    prisma.project.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        status: true,
-        priority: true,
-        deadline: true,
-        estimatedBudget: true,
-        archivedAt: true,
-        createdAt: true,
-        client: { select: { id: true, name: true } },
-        manager: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.project.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.project.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          status: true,
+          priority: true,
+          deadline: true,
+          estimatedBudget: true,
+          archivedAt: true,
+          createdAt: true,
+          client: { select: { id: true, name: true } },
+          manager: { select: { id: true, name: true } },
+        },
+      }),
+      prisma.project.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 const projectDetailInclude = {

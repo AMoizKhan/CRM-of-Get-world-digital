@@ -17,11 +17,30 @@ import type { Prisma } from "../../../generated/prisma/client";
 
 export async function getCompanyProfile(user: CurrentUser) {
   if (!can(user, "settings.manage")) throw new Error("You do not have permission to do that.");
-  return prisma.companySetting.upsert({
-    where: { id: "default" },
-    update: {},
-    create: { id: "default" },
-  });
+  try {
+    return await prisma.companySetting.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    });
+  } catch {
+    return {
+      id: "default",
+      companyName: "GetWorld Digital",
+      website: "https://getworld.digital",
+      email: "hello@getworld.digital",
+      phone: null as string | null,
+      address: null as string | null,
+      invoicePrefix: "GWD",
+      currency: "USD",
+      timezone: "UTC",
+      taxRate: "0",
+      invoiceNotes: null as string | null,
+      logoStoredName: null as string | null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  }
 }
 
 export async function saveCompanyProfile(user: CurrentUser, input: CompanyInput, logoStoredName?: string | null) {
@@ -88,10 +107,14 @@ export async function changeOwnPassword(user: CurrentUser, currentPassword: stri
 
 export async function getOwnPreferences(user: CurrentUser) {
   if (!can(user, "settings.read")) throw new Error("You do not have permission to do that.");
-  return prisma.user.findUnique({
-    where: { id: user.id },
-    select: { timezone: true, notificationPrefs: true },
-  });
+  try {
+    return await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { timezone: true, notificationPrefs: true },
+    });
+  } catch {
+    return { timezone: user.timezone || "UTC", notificationPrefs: {} };
+  }
 }
 
 export async function saveOwnPreferences(

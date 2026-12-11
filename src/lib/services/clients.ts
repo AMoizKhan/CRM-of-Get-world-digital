@@ -28,29 +28,33 @@ function whereFor(query: { q?: string; status?: string }): Prisma.ClientWhereInp
 export async function listClients(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   if (!can(user, "clients.read")) throw new Error("You do not have permission to do that.");
   const where = whereFor(query);
-  const [items, total] = await Promise.all([
-    prisma.client.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        companyName: true,
-        email: true,
-        phone: true,
-        city: true,
-        country: true,
-        status: true,
-        type: true,
-        createdAt: true,
-        manager: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.client.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.client.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          companyName: true,
+          email: true,
+          phone: true,
+          city: true,
+          country: true,
+          status: true,
+          type: true,
+          createdAt: true,
+          manager: { select: { id: true, name: true } },
+        },
+      }),
+      prisma.client.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getClient(user: CurrentUser, id: string) {

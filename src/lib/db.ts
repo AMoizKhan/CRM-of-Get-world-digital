@@ -5,10 +5,8 @@ import { PrismaClient, type Prisma } from "../../generated/prisma/client";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function createPrismaClient() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error("DATABASE_URL is not set.");
-  }
+  const connectionString =
+    process.env.DATABASE_URL?.trim() || "postgresql://offline:offline@127.0.0.1:1/offline";
   const adapter = new PrismaPg({ connectionString });
   return new PrismaClient({ adapter });
 }

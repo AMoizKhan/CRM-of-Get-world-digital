@@ -44,30 +44,34 @@ function leadData(input: LeadInput) {
 export async function listLeads(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   if (!can(user, "leads.read")) throw new Error("You do not have permission to do that.");
   const where = whereFor(query);
-  const [items, total] = await Promise.all([
-    prisma.lead.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        company: true,
-        email: true,
-        phone: true,
-        source: true,
-        status: true,
-        estimatedBudget: true,
-        nextFollowUp: true,
-        convertedClientId: true,
-        createdAt: true,
-        assignedUser: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.lead.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.lead.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          company: true,
+          email: true,
+          phone: true,
+          source: true,
+          status: true,
+          estimatedBudget: true,
+          nextFollowUp: true,
+          convertedClientId: true,
+          createdAt: true,
+          assignedUser: { select: { id: true, name: true } },
+        },
+      }),
+      prisma.lead.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getLead(user: CurrentUser, id: string) {

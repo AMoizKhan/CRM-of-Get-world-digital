@@ -147,17 +147,21 @@ const paymentListSelect = {
 export async function listPayments(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   assertCan(user, "payments.read");
   const where = whereFor(query);
-  const [items, total] = await Promise.all([
-    prisma.payment.findMany({
-      where,
-      skip: query.skip,
-      take: query.pageSize,
-      orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
-      select: paymentListSelect,
-    }),
-    prisma.payment.count({ where }),
-  ]);
-  return { items, total };
+  try {
+    const [items, total] = await Promise.all([
+      prisma.payment.findMany({
+        where,
+        skip: query.skip,
+        take: query.pageSize,
+        orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+        select: paymentListSelect,
+      }),
+      prisma.payment.count({ where }),
+    ]);
+    return { items, total };
+  } catch {
+    return { items: [], total: 0 };
+  }
 }
 
 export async function getPayment(user: CurrentUser, id: string) {
