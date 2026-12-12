@@ -7,16 +7,52 @@ const globalForPrisma = globalThis as unknown as {
   prismaUrl?: string;
 };
 
+function isLocalhostUrl(url: string) {
+  return /@(127\.0\.0\.1|localhost)(:|\/)/i.test(url);
+}
+
+function resolveDatabaseUrl() {
+  const explicit = process.env.DATABASE_URL?.trim();
+  const vercelPostgres =
+    process.env.POSTGRES_PRISMA_URL?.trim() ||
+    process.env.POSTGRES_URL?.trim() ||
+    process.env.POSTGRES_URL_NON_POOLING?.trim();
+
+  if (process.env.VERCEL && vercelPostgres && (!explicit || isLocalhostUrl(explicit))) {
+    return vercelPostgres;
+  }
+
+  const chosen = explicit || vercelPostgres;
+  if (!chosen) {
+    throw new Error("DATABASE_URL is not set.");
+  }
+  return chosen;
+}
+
 function pgPoolConfig(connectionString: string) {
+  const poolDefaults = {
+    max: process.env.VERCEL ? 3 : 10,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 10_000,
+  };
+
   if (!connectionString.includes(".supabase.")) {
-    return { connectionString };
+    return { connectionString, ...poolDefaults };
   }
   try {
     const url = new URL(connectionString);
     url.searchParams.delete("sslmode");
-    return { connectionString: url.toString(), ssl: { rejectUnauthorized: false } };
+    return {
+      connectionString: url.toString(),
+      ssl: { rejectUnauthorized: false },
+      ...poolDefaults,
+    };
   } catch {
-    return { connectionString, ssl: { rejectUnauthorized: false } };
+    return {
+      connectionString,
+      ssl: { rejectUnauthorized: false },
+      ...poolDefaults,
+    };
   }
 }
 
@@ -26,10 +62,7 @@ function createPrismaClient(connectionString: string) {
 }
 
 function getPrismaClient() {
-  const connectionString = process.env.DATABASE_URL?.trim();
-  if (!connectionString) {
-    throw new Error("DATABASE_URL is not set.");
-  }
+  const connectionString = resolveDatabaseUrl();
   if (globalForPrisma.prisma && globalForPrisma.prismaUrl === connectionString) {
     return globalForPrisma.prisma;
   }

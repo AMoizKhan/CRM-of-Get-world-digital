@@ -4,7 +4,7 @@ import { LoginForm } from "@/components/auth/login-form";
 import { getCurrentUser } from "@/lib/auth/session";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const user = await getCurrentUser();
+  const user = await getCurrentUser().catch(() => null);
   if (user) redirect("/dashboard");
   const params = await searchParams;
   return (
