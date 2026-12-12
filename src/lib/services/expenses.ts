@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
+import { isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
+import { Decimal } from "@/lib/money";
 import { saveUpload } from "@/lib/files";
 import { money, moneyString } from "@/lib/money";
 import { can } from "@/lib/permissions/access";
@@ -91,7 +93,27 @@ export async function listExpenses(
     ]);
     return { items, total };
   } catch {
-    return { items: [], total: 0 };
+    if (!isSheetConfigured("finance")) return { items: [], total: 0 };
+    const page = Math.floor(query.skip / Math.max(1, query.pageSize)) + 1;
+    const sheet = await listSheetRecords("finance", {
+      q: query.q,
+      recordType: "EXPENSE",
+      page,
+      pageSize: query.pageSize,
+    }).catch(() => ({ items: [], total: 0 }));
+    return {
+      items: sheet.items.map((r) => ({
+        id: r.id,
+        title: String(r.title || ""),
+        category: (String(r.category || "OTHER").toUpperCase() as "SALARY" | "SOFTWARE" | "HOSTING" | "OFFICE" | "MARKETING" | "CONTRACTOR" | "OTHER"),
+        amount: new Decimal(String(r.amount || "0")),
+        date: r.paidAt || r.issueDate ? new Date(String(r.paidAt || r.issueDate)) : new Date(),
+        method: (String(r.method || "BANK_TRANSFER").toUpperCase() as "BANK_TRANSFER" | "CASH" | "CARD" | "ONLINE" | "CHECK" | "OTHER"),
+        archivedAt: r.deletedAt ? new Date(r.deletedAt) : null,
+        createdBy: null,
+      })),
+      total: sheet.total,
+    };
   }
 }
 

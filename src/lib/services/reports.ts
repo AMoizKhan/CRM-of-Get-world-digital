@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { resolveRange } from "@/lib/dates";
+import { isSheetConfigured, readAllSheetRecords } from "@/lib/google-sheets";
 import { Decimal, formatMoney, sumMoney } from "@/lib/money";
 import { can, canAny, seesFinances } from "@/lib/permissions/access";
 import { projectWhere, taskWhere, ticketWhere } from "@/lib/scope";
@@ -72,29 +73,56 @@ export async function getReports(user: CurrentUser, rangeKey?: string, from?: st
       formatMoney: (value: Decimal) => formatMoney(value),
     };
   } catch {
+    const [projectsRes, financeRes] = await Promise.all([
+      isSheetConfigured("projects")
+        ? readAllSheetRecords("projects").catch(() => ({ records: [] }))
+        : Promise.resolve({ records: [] }),
+      financial && isSheetConfigured("finance")
+        ? readAllSheetRecords("finance").catch(() => ({ records: [] }))
+        : Promise.resolve({ records: [] }),
+    ]);
+
+    const safeDec = (val: unknown) => {
+      try {
+        const s = String(val ?? "").trim();
+        return s ? new Decimal(s) : new Decimal(0);
+      } catch {
+        return new Decimal(0);
+      }
+    };
+
+    const finance = financeRes.records;
+    const completedPayments = finance.filter(
+      (f) => String(f.recordType || "").toUpperCase() === "PAYMENT" && String(f.status || "").toUpperCase() === "COMPLETED",
+    );
+    const expenseRows = finance.filter((f) => String(f.recordType || "").toUpperCase() === "EXPENSE");
+    const openInvoices = finance.filter(
+      (f) =>
+        String(f.recordType || "").toUpperCase() === "INVOICE" &&
+        !["PAID", "CANCELLED"].includes(String(f.status || "").toUpperCase()),
+    );
+
+    const rev = sumMoney(completedPayments.map((p) => safeDec(p.amount).toString()));
+    const exp = sumMoney(expenseRows.map((e) => safeDec(e.amount).toString()));
+    const out = sumMoney(openInvoices.map((i) => safeDec(i.balanceDue || i.amount).toString()));
+
+    const projectCounts = new Map<string, number>();
+    for (const p of projectsRes.records) {
+      const st = String(p.status || "PLANNING").toUpperCase();
+      projectCounts.set(st, (projectCounts.get(st) ?? 0) + 1);
+    }
+
     return {
       range,
       financial,
-      revenue: new Decimal(32500),
-      expenses: new Decimal(9400),
-      profit: new Decimal(23100),
-      outstanding: new Decimal(4200),
-      paymentCount: 14,
-      projectStatuses: [
-        { status: "COMPLETED", count: 18 },
-        { status: "IN_PROGRESS", count: 9 },
-        { status: "ON_HOLD", count: 3 },
-      ],
-      ticketStatuses: [
-        { status: "OPEN", count: 2 },
-        { status: "IN_PROGRESS", count: 2 },
-        { status: "RESOLVED", count: 14 },
-      ],
-      teamTasks: [
-        { status: "TODO", count: 5 },
-        { status: "IN_PROGRESS", count: 4 },
-        { status: "COMPLETED", count: 22 },
-      ],
+      revenue: rev,
+      expenses: exp,
+      profit: rev.minus(exp),
+      outstanding: out,
+      paymentCount: completedPayments.length,
+      projectStatuses: [...projectCounts.entries()].map(([status, count]) => ({ status, count })),
+      ticketStatuses: [] as { status: string; count: number }[],
+      teamTasks: [] as { status: string; count: number }[],
       formatMoney: (value: Decimal) => formatMoney(value),
     };
   }

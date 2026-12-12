@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { logActivity, safeError } from "@/lib/activity";
 import { authorize } from "@/lib/auth/session";
 import { sendMail } from "@/lib/email";
+import { isSheetConfigured, syncInvoiceToSheet, createSheetRecord, updateSheetRecord } from "@/lib/google-sheets";
 import { invoiceTextSummary, toInvoiceDocument } from "@/lib/pdf/invoice";
 import { companySettings } from "@/lib/services/options";
 import { cancelInvoice, createInvoice, getInvoice, updateInvoice } from "@/lib/services/invoices";
@@ -24,9 +25,33 @@ export async function saveInvoiceAction(id: string | null, input: unknown): Prom
     if (!auth.ok) return auth;
     const parsed = invoiceSchema.safeParse(input);
     if (!parsed.success) return validationFailure(parsed.error);
-    const invoice = id ? await updateInvoice(auth.user, id, parsed.data) : await createInvoice(auth.user, parsed.data);
-    refreshInvoice(invoice.id, invoice.clientId);
-    return { ok: true, id: invoice.id, message: id ? "Invoice updated." : "Invoice created." };
+
+    let invoiceId: string;
+    let clientId: string | null = parsed.data.clientId || null;
+    try {
+      const invoice = id ? await updateInvoice(auth.user, id, parsed.data) : await createInvoice(auth.user, parsed.data);
+      invoiceId = invoice.id;
+      clientId = invoice.clientId;
+      await syncInvoiceToSheet(invoice);
+    } catch (error) {
+      if (!isSheetConfigured("finance")) throw error;
+      const sheetPayload = {
+        recordType: "INVOICE" as const,
+        clientId: parsed.data.clientId,
+        projectId: parsed.data.projectId || "",
+        issueDate: parsed.data.issueDate,
+        dueDate: parsed.data.dueDate,
+        status: parsed.data.status,
+        notes: parsed.data.notes || "",
+      };
+      const sheetRes = id
+        ? await updateSheetRecord("finance", id, sheetPayload, { conflictStrategy: "crm_wins", syncSource: "CRM" })
+        : await createSheetRecord("finance", sheetPayload, { syncSource: "CRM" });
+      invoiceId = sheetRes.record.id;
+    }
+
+    refreshInvoice(invoiceId, clientId);
+    return { ok: true, id: invoiceId, message: id ? "Invoice updated." : "Invoice created." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }
@@ -36,8 +61,16 @@ export async function cancelInvoiceAction(id: string): Promise<ActionResult> {
   try {
     const auth = await authorize("invoices.update");
     if (!auth.ok) return auth;
-    const invoice = await cancelInvoice(auth.user, id);
-    refreshInvoice(invoice.id, invoice.clientId);
+    let clientId: string | null = null;
+    try {
+      const invoice = await cancelInvoice(auth.user, id);
+      clientId = invoice.clientId;
+      await syncInvoiceToSheet(invoice);
+    } catch (error) {
+      if (!isSheetConfigured("finance")) throw error;
+      await updateSheetRecord("finance", id, { status: "CANCELLED" }, { conflictStrategy: "crm_wins", syncSource: "CRM" });
+    }
+    refreshInvoice(id, clientId);
     return { ok: true, message: "Invoice cancelled." };
   } catch (error) {
     return { ok: false, error: safeError(error) };

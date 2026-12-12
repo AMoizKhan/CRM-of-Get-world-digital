@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
+import { isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
 import { notifyUser } from "@/lib/notifications";
 import { can } from "@/lib/permissions/access";
 import { emptyToNull } from "@/lib/utils";
@@ -53,7 +54,30 @@ export async function listClients(user: CurrentUser, query: { q?: string; status
     ]);
     return { items, total };
   } catch {
-    return { items: [], total: 0 };
+    if (!isSheetConfigured("clients")) return { items: [], total: 0 };
+    const page = Math.floor(query.skip / Math.max(1, query.pageSize)) + 1;
+    const sheet = await listSheetRecords("clients", {
+      q: query.q,
+      status: query.status,
+      page,
+      pageSize: query.pageSize,
+    }).catch(() => ({ items: [], total: 0 }));
+    return {
+      items: sheet.items.map((r) => ({
+        id: r.id,
+        name: String(r.name || ""),
+        companyName: String(r.companyName || "") || null,
+        email: String(r.email || "") || null,
+        phone: String(r.phone || "") || null,
+        city: String(r.city || "") || null,
+        country: String(r.country || "") || null,
+        status: (String(r.status || "ACTIVE").toUpperCase() as ClientStatus),
+        type: (String(r.type || "COMPANY").toUpperCase() === "INDIVIDUAL" ? "INDIVIDUAL" : "COMPANY") as "INDIVIDUAL" | "COMPANY",
+        createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
+        manager: r.managerName ? { id: "", name: String(r.managerName) } : null,
+      })),
+      total: sheet.total,
+    };
   }
 }
 

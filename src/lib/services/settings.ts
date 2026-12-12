@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
+import { getSheetRecordById, isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
 import { hashPassword, passwordError, verifyPassword } from "@/lib/auth/password";
 import { hashToken, SESSION_COOKIE } from "@/lib/auth/tokens";
 import { can } from "@/lib/permissions/access";
@@ -24,6 +25,31 @@ export async function getCompanyProfile(user: CurrentUser) {
       create: { id: "default" },
     });
   } catch {
+    if (isSheetConfigured("company")) {
+      const byDefault = await getSheetRecordById("company", "default").catch(() => ({ record: null }));
+      const rec =
+        byDefault.record ??
+        (await listSheetRecords("company", { page: 1, pageSize: 1 }).catch(() => ({ items: [] }))).items[0] ??
+        null;
+      if (rec) {
+        return {
+          id: rec.id,
+          companyName: String(rec.companyName || "GetWorld Digital"),
+          website: String(rec.website || ""),
+          email: String(rec.email || ""),
+          phone: String(rec.phone || "") || null,
+          address: String(rec.address || "") || null,
+          invoicePrefix: String(rec.invoicePrefix || "GWD"),
+          currency: String(rec.currency || "USD"),
+          timezone: String(rec.timezone || "UTC"),
+          taxRate: String(rec.taxRate || "0"),
+          invoiceNotes: String(rec.invoiceNotes || "") || null,
+          logoStoredName: null as string | null,
+          createdAt: rec.createdAt ? new Date(rec.createdAt) : new Date(),
+          updatedAt: rec.updatedAt ? new Date(rec.updatedAt) : new Date(),
+        };
+      }
+    }
     return {
       id: "default",
       companyName: "GetWorld Digital",

@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { authorize, authorizeAny } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
 import {
+  createSheetRecord,
+  isSheetConfigured,
+  pushSoftDeleteToGoogleSheet,
+  syncProjectToSheet,
+  updateSheetRecord,
+} from "@/lib/google-sheets";
+import {
   addMilestone,
   addProjectComment,
   archiveProject,
@@ -26,9 +33,22 @@ export async function saveProjectAction(id: string | null, input: unknown): Prom
     if (!auth.ok) return auth;
     const parsed = projectSchema.safeParse(input);
     if (!parsed.success) return validationFailure(parsed.error);
-    const project = id ? await updateProject(auth.user, id, parsed.data) : await createProject(auth.user, parsed.data);
-    revalidateProject(project.id);
-    return { ok: true, id: project.id, message: id ? "Project updated." : "Project created." };
+
+    let projectId: string;
+    try {
+      const project = id ? await updateProject(auth.user, id, parsed.data) : await createProject(auth.user, parsed.data);
+      projectId = project.id;
+      await syncProjectToSheet(project);
+    } catch (error) {
+      if (!isSheetConfigured("projects")) throw error;
+      const sheetRes = id
+        ? await updateSheetRecord("projects", id, parsed.data, { conflictStrategy: "crm_wins", syncSource: "CRM" })
+        : await createSheetRecord("projects", parsed.data, { syncSource: "CRM" });
+      projectId = sheetRes.record.id;
+    }
+
+    revalidateProject(projectId);
+    return { ok: true, id: projectId, message: id ? "Project updated." : "Project created." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }
@@ -38,7 +58,14 @@ export async function archiveProjectAction(id: string): Promise<ActionResult> {
   try {
     const auth = await authorize("projects.delete");
     if (!auth.ok) return auth;
-    await archiveProject(auth.user, id);
+    try {
+      await archiveProject(auth.user, id);
+      await pushSoftDeleteToGoogleSheet("projects", id);
+    } catch (error) {
+      if (!isSheetConfigured("projects")) throw error;
+      const res = await pushSoftDeleteToGoogleSheet("projects", id);
+      if (!res.synced) throw error;
+    }
     revalidateProject(id);
     return { ok: true, message: "Project archived." };
   } catch (error) {

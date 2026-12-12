@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma, nextSequence } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
+import { isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
+import { Decimal } from "@/lib/money";
 import { notifyUser } from "@/lib/notifications";
 import { can } from "@/lib/permissions/access";
 import { canReadProject, projectWhere } from "@/lib/scope";
@@ -82,7 +84,30 @@ export async function listProjects(user: CurrentUser, query: { q?: string; statu
     ]);
     return { items, total };
   } catch {
-    return { items: [], total: 0 };
+    if (!isSheetConfigured("projects")) return { items: [], total: 0 };
+    const page = Math.floor(query.skip / Math.max(1, query.pageSize)) + 1;
+    const sheet = await listSheetRecords("projects", {
+      q: query.q,
+      status: query.status,
+      page,
+      pageSize: query.pageSize,
+    }).catch(() => ({ items: [], total: 0 }));
+    return {
+      items: sheet.items.map((r) => ({
+        id: r.id,
+        name: String(r.name || ""),
+        code: String(r.code || r.id),
+        status: (String(r.status || "PLANNING").toUpperCase() as ProjectStatus),
+        priority: (String(r.priority || "MEDIUM").toUpperCase() as Priority),
+        deadline: r.deadline ? new Date(String(r.deadline)) : null,
+        estimatedBudget: r.estimatedBudget ? new Decimal(String(r.estimatedBudget)) : null,
+        archivedAt: r.deletedAt ? new Date(r.deletedAt) : null,
+        createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
+        client: { id: String(r.clientId || ""), name: String(r.clientName || "—") },
+        manager: r.managerName ? { id: "", name: String(r.managerName) } : null,
+      })),
+      total: sheet.total,
+    };
   }
 }
 

@@ -4,7 +4,19 @@ import { PrismaClient } from "../generated/prisma/client";
 import { hashPassword } from "../src/lib/auth/password";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "../src/lib/permissions/catalog";
 
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+function buildSeedPoolConfig(connectionString: string | undefined) {
+  const raw = connectionString?.trim() || "";
+  if (!raw.includes(".supabase.")) return { connectionString: raw };
+  try {
+    const url = new URL(raw);
+    url.searchParams.delete("sslmode");
+    return { connectionString: url.toString(), ssl: { rejectUnauthorized: false } };
+  } catch {
+    return { connectionString: raw, ssl: { rejectUnauthorized: false } };
+  }
+}
+
+const adapter = new PrismaPg(buildSeedPoolConfig(process.env.DATABASE_URL));
 const prisma = new PrismaClient({ adapter });
 
 async function main() {

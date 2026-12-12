@@ -5,11 +5,6 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { can, canAny } from "@/lib/permissions/access";
 import type { CurrentUser } from "@/types/auth";
-import {
-  createDirectSessionToken,
-  isDirectSessionToken,
-  verifyDirectSessionToken,
-} from "./direct-admin";
 import { hashToken, newToken, SESSION_COOKIE, SESSION_HOURS } from "./tokens";
 
 function cookieOptions(expires: Date) {
@@ -27,13 +22,6 @@ export function safeNextPath(value: string | null | undefined) {
     return "/dashboard";
   }
   return value;
-}
-
-export async function createDirectAdminSession() {
-  const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
-  const token = createDirectSessionToken(expiresAt);
-  const jar = await cookies();
-  jar.set(SESSION_COOKIE, token, cookieOptions(expiresAt));
 }
 
 export async function createSession(userId: string) {
@@ -56,10 +44,8 @@ export async function createSession(userId: string) {
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token && !isDirectSessionToken(token)) {
-    await prisma.userSession
-      .deleteMany({ where: { tokenHash: hashToken(token) } })
-      .catch(() => undefined);
+  if (token) {
+    await prisma.userSession.deleteMany({ where: { tokenHash: hashToken(token) } });
   }
   jar.delete(SESSION_COOKIE);
 }
@@ -69,27 +55,18 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  if (isDirectSessionToken(token)) {
-    return verifyDirectSessionToken(token);
-  }
-
-  let session;
-  try {
-    session = await prisma.userSession.findUnique({
-      where: { tokenHash: hashToken(token) },
-      include: {
-        user: {
-          include: {
-            role: {
-              include: { permissions: { include: { permission: { select: { key: true } } } } },
-            },
+  const session = await prisma.userSession.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: {
+      user: {
+        include: {
+          role: {
+            include: { permissions: { include: { permission: { select: { key: true } } } } },
           },
         },
       },
-    });
-  } catch {
-    return null;
-  }
+    },
+  });
 
   if (!session || session.expiresAt.getTime() <= Date.now()) {
     if (session) await prisma.userSession.delete({ where: { id: session.id } }).catch(() => undefined);

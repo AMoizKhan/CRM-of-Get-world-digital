@@ -15,12 +15,12 @@ function nextWithRequestId(request: NextRequest) {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
-  const isAuthPage =
-    pathname === "/login" ||
-    pathname === "/forgot-password" ||
-    pathname === "/reset-password";
 
-  if (pathname.startsWith("/api/branding") || pathname.startsWith("/api/cron")) {
+  if (
+    pathname.startsWith("/api/branding") ||
+    pathname.startsWith("/api/cron") ||
+    pathname === "/api/integrations/google-sheets/webhook"
+  ) {
     return nextWithRequestId(request);
   }
 
@@ -36,10 +36,6 @@ export function proxy(request: NextRequest) {
     url.pathname = "/login";
     url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
-  }
-
-  if (isAuthPage && hasSession) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
   return nextWithRequestId(request);
