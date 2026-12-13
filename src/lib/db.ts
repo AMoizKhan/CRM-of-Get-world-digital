@@ -7,69 +7,41 @@ const globalForPrisma = globalThis as unknown as {
   prismaUrl?: string;
 };
 
-function isLocalhostUrl(url: string) {
-  return /@(127\.0\.0\.1|localhost)(:|\/)/i.test(url);
-}
-
-function resolveDatabaseUrl() {
-  const explicit = process.env.DATABASE_URL?.trim();
-  const vercelPostgres =
+function getDatabaseUrl() {
+  const url =
+    process.env.DATABASE_URL?.trim() ||
     process.env.POSTGRES_PRISMA_URL?.trim() ||
-    process.env.POSTGRES_URL?.trim() ||
-    process.env.POSTGRES_URL_NON_POOLING?.trim();
-
-  if (process.env.VERCEL && vercelPostgres && (!explicit || isLocalhostUrl(explicit))) {
-    return vercelPostgres;
-  }
-
-  const chosen = explicit || vercelPostgres;
-  if (!chosen) {
-    throw new Error("DATABASE_URL is not set.");
-  }
-  return chosen;
+    process.env.POSTGRES_URL?.trim();
+  if (!url) throw new Error("DATABASE_URL is not set.");
+  return url;
 }
 
-function pgPoolConfig(connectionString: string) {
-  const poolDefaults = {
+function buildPoolConfig(connectionString: string) {
+  const base = {
     max: process.env.VERCEL ? 3 : 10,
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
   };
-
   if (!connectionString.includes(".supabase.")) {
-    return { connectionString, ...poolDefaults };
+    return { connectionString, ...base };
   }
-  try {
-    const url = new URL(connectionString);
-    url.searchParams.delete("sslmode");
-    return {
-      connectionString: url.toString(),
-      ssl: { rejectUnauthorized: false },
-      ...poolDefaults,
-    };
-  } catch {
-    return {
-      connectionString,
-      ssl: { rejectUnauthorized: false },
-      ...poolDefaults,
-    };
-  }
-}
-
-function createPrismaClient(connectionString: string) {
-  const adapter = new PrismaPg(pgPoolConfig(connectionString));
-  return new PrismaClient({ adapter });
+  const parsed = new URL(connectionString);
+  parsed.searchParams.delete("sslmode");
+  return { connectionString: parsed.toString(), ssl: { rejectUnauthorized: false }, ...base };
 }
 
 function getPrismaClient() {
-  const connectionString = resolveDatabaseUrl();
-  if (globalForPrisma.prisma && globalForPrisma.prismaUrl === connectionString) {
+  const url = getDatabaseUrl();
+  if (globalForPrisma.prisma && globalForPrisma.prismaUrl === url) {
     return globalForPrisma.prisma;
   }
-  const client = createPrismaClient(connectionString);
+  const client = new PrismaClient({
+    adapter: new PrismaPg(buildPoolConfig(url)),
+    transactionOptions: { maxWait: 10_000, timeout: 15_000 },
+  });
   if (process.env.NODE_ENV !== "production") {
     globalForPrisma.prisma = client;
-    globalForPrisma.prismaUrl = connectionString;
+    globalForPrisma.prismaUrl = url;
   }
   return client;
 }

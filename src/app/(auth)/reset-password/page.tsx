@@ -37,7 +37,7 @@ function ResetForm() {
       }}
     >
       <Field label="New password" required>
-        <Input name="password" type="password" minLength={12} required />
+        <Input name="password" type="password" minLength={4} placeholder="Minimum 4 characters" required />
       </Field>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       {message ? <p className="text-sm text-success">{message}</p> : null}

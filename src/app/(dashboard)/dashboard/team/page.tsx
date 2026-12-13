@@ -35,11 +35,12 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       {items.length === 0 ? (
         <EmptyState title="No team members" body="Add colleagues to the team directory." />
       ) : (
-        <DataTable columns={["Name", "Email", "Role", "Department", ""]}>
+        <DataTable columns={["Name", "Email", "Phone", "Role", "Department", ""]}>
           {items.map((member) => (
             <tr key={member.id}>
               <td className="px-4 py-3 font-medium">{member.name}</td>
               <td className="px-4 py-3">{member.email}</td>
+              <td className="px-4 py-3 whitespace-nowrap">{member.phone || "—"}</td>
               <td className="px-4 py-3">{member.role.name.replaceAll("_", " ")}</td>
               <td className="px-4 py-3">{member.department || "—"}</td>
               <td className="px-4 py-3 text-right">

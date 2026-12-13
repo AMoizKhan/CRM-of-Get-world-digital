@@ -7,20 +7,16 @@ import type { CurrentUser } from "@/types/auth";
 
 export async function listRoles(user: CurrentUser) {
   if (!can(user, "roles.read")) throw new Error("You do not have permission to do that.");
-  try {
-    return await prisma.role.findMany({
-      orderBy: { name: "asc" },
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        isSystem: true,
-        _count: { select: { users: true } },
-      },
-    });
-  } catch {
-    return [];
-  }
+  return prisma.role.findMany({
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      isSystem: true,
+      _count: { select: { users: true } },
+    },
+  });
 }
 
 export async function getRole(user: CurrentUser, id: string) {

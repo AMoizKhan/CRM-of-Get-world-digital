@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { authorize, authorizeAny } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
 import { saveUpload } from "@/lib/files";
-import { isSheetConfigured, syncCompanyToSheet } from "@/lib/google-sheets";
+import { syncCompanyToSheet } from "@/lib/google-sheets";
 import { changeOwnPassword, saveCompanyProfile, saveOwnPreferences } from "@/lib/services/settings";
 import { validationFailure } from "@/lib/validation/common";
 import { companySchema, passwordChangeSchema, preferenceSchema } from "@/lib/validation/schemas";
@@ -36,14 +36,8 @@ export async function saveCompanyAction(formData: FormData): Promise<ActionResul
       logoStoredName = saved.storedName;
     }
 
-    try {
-      const saved = await saveCompanyProfile(auth.user, parsed.data, logoStoredName);
-      await syncCompanyToSheet(saved);
-    } catch (error) {
-      if (!isSheetConfigured("company")) throw error;
-      const res = await syncCompanyToSheet({ id: "default", ...parsed.data });
-      if (!res.synced) throw error;
-    }
+    const saved = await saveCompanyProfile(auth.user, parsed.data, logoStoredName);
+    await syncCompanyToSheet(saved);
     revalidatePath("/dashboard/settings");
     return { ok: true, message: "Company settings saved." };
   } catch (error) {

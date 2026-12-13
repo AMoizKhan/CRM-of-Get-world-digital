@@ -24,6 +24,7 @@ import { requireUser } from "@/lib/auth/session";
 import { formatDate, todayIso } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { syncDeadlineNotifications } from "@/lib/notifications";
+import { can, canAny } from "@/lib/permissions/access";
 import { getDashboardData } from "@/lib/services/dashboard";
 import { one } from "@/lib/utils";
 
@@ -81,6 +82,14 @@ export default async function DashboardPage({
   const to = one(params.to) || "";
   const data = await getDashboardData(user, range, from, to);
   const firstName = user.name.trim().split(/\s+/)[0] || user.name;
+  const canClients = can(user, "clients.read");
+  const canProjects = canAny(user, ["projects.read", "projects.read.assigned"]);
+  const canTickets = canAny(user, ["tickets.read", "tickets.read.assigned"]);
+  const canTasks = canAny(user, ["tasks.read", "tasks.read.assigned"]);
+  const canPayments = can(user, "payments.read");
+  const canExpenses = can(user, "expenses.read");
+  const canActivity = can(user, "activity.read");
+  const hasAnyCard = canClients || canProjects || canTickets || canTasks || canPayments || canExpenses;
 
   return (
     <div>
@@ -131,26 +140,42 @@ export default async function DashboardPage({
         </div>
       </div>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {data.clientRead ? (
-          <>
-            <StatCard label="Total Clients" value={String(data.cards.totalClients)} icon={Users} tone="blue" />
-            <StatCard label="Active Clients" value={String(data.cards.activeClients)} icon={UserCheck} tone="sky" />
-          </>
-        ) : null}
-        <StatCard label="Active Projects" value={String(data.cards.activeProjects)} icon={FolderKanban} tone="indigo" />
-        <StatCard label="Completed Projects" value={String(data.cards.completedProjects)} icon={CheckCircle2} tone="emerald" />
-        {data.financial ? (
-          <>
-            <StatCard label="Total Revenue" value={formatMoney(data.cards.totalRevenue)} icon={DollarSign} tone="amber" />
-            <StatCard label="Pending Payments" value={formatMoney(data.cards.pendingPayments)} icon={Clock} tone="indigo" />
-            <StatCard label="Expenses" value={formatMoney(data.cards.totalExpenses)} icon={Wallet} tone="rose" />
-          </>
-        ) : null}
-        <StatCard label="Total Projects" value={String(data.cards.totalProjects)} icon={Layers} tone="blue" />
-        <StatCard label="Open Tickets" value={String(data.cards.openTickets)} icon={Ticket} tone="amber" />
-        <StatCard label="Pending Tasks" value={String(data.cards.pendingTasks)} icon={CheckSquare} tone="sky" />
-      </div>
+      {hasAnyCard ? (
+        <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {canClients ? (
+            <>
+              <StatCard label="Total Clients" value={String(data.cards.totalClients)} icon={Users} tone="blue" href="/dashboard/clients" />
+              <StatCard label="Active Clients" value={String(data.cards.activeClients)} icon={UserCheck} tone="sky" href="/dashboard/clients?status=ACTIVE" />
+            </>
+          ) : null}
+          {canProjects ? (
+            <>
+              <StatCard label="Active Projects" value={String(data.cards.activeProjects)} icon={FolderKanban} tone="indigo" href="/dashboard/projects?status=IN_PROGRESS" />
+              <StatCard label="Completed Projects" value={String(data.cards.completedProjects)} icon={CheckCircle2} tone="emerald" href="/dashboard/projects?status=COMPLETED" />
+              <StatCard label="Total Projects" value={String(data.cards.totalProjects)} icon={Layers} tone="blue" href="/dashboard/projects" />
+            </>
+          ) : null}
+          {canPayments ? (
+            <>
+              <StatCard label="Total Revenue" value={formatMoney(data.cards.totalRevenue)} icon={DollarSign} tone="amber" href="/dashboard/payments?status=COMPLETED" />
+              <StatCard label="Pending Payments" value={formatMoney(data.cards.pendingPayments)} icon={Clock} tone="indigo" href="/dashboard/payments?status=PENDING" />
+            </>
+          ) : null}
+          {canExpenses ? (
+            <StatCard label="Expenses" value={formatMoney(data.cards.totalExpenses)} icon={Wallet} tone="rose" href="/dashboard/expenses" />
+          ) : null}
+          {canTickets ? (
+            <StatCard label="Open Tickets" value={String(data.cards.openTickets)} icon={Ticket} tone="amber" href="/dashboard/tickets?status=OPEN" />
+          ) : null}
+          {canTasks ? (
+            <StatCard label="Pending Tasks" value={String(data.cards.pendingTasks)} icon={CheckSquare} tone="sky" href="/dashboard/tasks?status=TODO" />
+          ) : null}
+        </div>
+      ) : (
+        <div className="mb-6 rounded-2xl border border-border bg-white p-6 text-sm text-muted shadow-sm">
+          Use the sidebar to open the modules assigned to your role.
+        </div>
+      )}
 
       {data.financial ? (
         <div className="mb-6 grid gap-4 lg:grid-cols-2">
@@ -162,40 +187,48 @@ export default async function DashboardPage({
         </div>
       ) : null}
 
-      <div className="mb-6 grid gap-4 lg:grid-cols-2">
-        <StatusPieChart title="Project status" data={data.charts.projectStatus} />
-        <StatusPieChart title="Ticket status" data={data.charts.ticketStatus} />
-      </div>
+      {canProjects || canTickets ? (
+        <div className="mb-6 grid gap-4 lg:grid-cols-2">
+          {canProjects ? <StatusPieChart title="Project status" data={data.charts.projectStatus} /> : null}
+          {canTickets ? <StatusPieChart title="Ticket status" data={data.charts.ticketStatus} /> : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section
-          title="Recent projects"
-          viewAllHref="/dashboard/projects"
-          rows={data.sections.recentProjects.map((p) => ({
-            href: `/dashboard/projects/${p.id}`,
-            title: `${p.code} · ${p.name}`,
-            status: p.status,
-          }))}
-        />
-        <Section
-          title="Recent tickets"
-          viewAllHref="/dashboard/tickets"
-          rows={data.sections.recentTickets.map((t) => ({
-            href: `/dashboard/tickets/${t.id}`,
-            title: `${t.number} · ${t.subject}`,
-            status: t.status,
-          }))}
-        />
-        <Section
-          title="Upcoming deadlines"
-          viewAllHref="/dashboard/tasks"
-          rows={data.sections.upcomingDeadlines.map((t) => ({
-            href: `/dashboard/tasks/${t.id}`,
-            title: t.title,
-            meta: formatDate(t.deadline),
-          }))}
-        />
-        {data.financial ? (
+        {canProjects ? (
+          <Section
+            title="Recent projects"
+            viewAllHref="/dashboard/projects"
+            rows={data.sections.recentProjects.map((p) => ({
+              href: `/dashboard/projects/${p.id}`,
+              title: `${p.code} · ${p.name}`,
+              status: p.status,
+            }))}
+          />
+        ) : null}
+        {canTickets ? (
+          <Section
+            title="Recent tickets"
+            viewAllHref="/dashboard/tickets"
+            rows={data.sections.recentTickets.map((t) => ({
+              href: `/dashboard/tickets/${t.id}`,
+              title: `${t.number} · ${t.subject}`,
+              status: t.status,
+            }))}
+          />
+        ) : null}
+        {canTasks ? (
+          <Section
+            title="Upcoming deadlines"
+            viewAllHref="/dashboard/tasks"
+            rows={data.sections.upcomingDeadlines.map((t) => ({
+              href: `/dashboard/tasks/${t.id}`,
+              title: t.title,
+              meta: formatDate(t.deadline),
+            }))}
+          />
+        ) : null}
+        {canPayments ? (
           <Section
             title="Recent payments"
             viewAllHref="/dashboard/payments"
@@ -206,16 +239,18 @@ export default async function DashboardPage({
             }))}
           />
         ) : null}
-        <Section
-          title="Tasks assigned to me"
-          viewAllHref="/dashboard/tasks?scope=mine"
-          rows={data.sections.myTasks.map((t) => ({
-            href: `/dashboard/tasks/${t.id}`,
-            title: t.title,
-            status: t.status,
-          }))}
-        />
-        {data.sections.recentActivities.length ? (
+        {canTasks ? (
+          <Section
+            title="Tasks assigned to me"
+            viewAllHref="/dashboard/tasks?scope=mine"
+            rows={data.sections.myTasks.map((t) => ({
+              href: `/dashboard/tasks/${t.id}`,
+              title: t.title,
+              status: t.status,
+            }))}
+          />
+        ) : null}
+        {canActivity && data.sections.recentActivities.length ? (
           <section className="rounded-2xl border border-border bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_20px_-8px_rgba(15,23,42,0.05)] lg:col-span-2">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Recent activity</h2>
@@ -253,27 +288,33 @@ function StatCard({
   value,
   icon: Icon,
   tone,
+  href,
 }: {
   label: string;
   value: string;
   icon: LucideIcon;
   tone: CardTone;
+  href: string;
 }) {
   const style = toneStyles[tone];
   return (
-    <section
-      className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_20px_-10px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 ${style.card}`}
+    <Link
+      href={href}
+      className={`group block rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_20px_-10px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:shadow-md ${style.card}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-600">{label}</p>
+          <p className="flex items-center gap-1 text-xs font-medium text-slate-600 group-hover:text-primary">
+            <span>{label}</span>
+            <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition group-hover:opacity-100" />
+          </p>
           <p className="mt-1.5 truncate text-2xl font-bold tracking-tight text-slate-900">{value}</p>
         </div>
         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${style.iconBox}`}>
           <Icon className="h-5 w-5" />
         </div>
       </div>
-    </section>
+    </Link>
   );
 }
 

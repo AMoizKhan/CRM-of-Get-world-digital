@@ -45,11 +45,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       {items.length === 0 ? (
         <EmptyState title="No users" body="Create a user account to grant CRM access." />
       ) : (
-        <DataTable columns={["Name", "Email", "Role", "Status", "Created", ""]}>
+        <DataTable columns={["Name", "Email", "Phone", "Role", "Status", "Created", ""]}>
           {items.map((row) => (
             <tr key={row.id}>
               <td className="px-4 py-3 font-medium">{row.name}</td>
               <td className="px-4 py-3">{row.email}</td>
+              <td className="px-4 py-3 whitespace-nowrap">{row.phone || "—"}</td>
               <td className="px-4 py-3">{row.role.name.replaceAll("_", " ")}</td>
               <td className="px-4 py-3">
                 <StatusBadge status={row.status} />

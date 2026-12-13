@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/dates";
 import { can } from "@/lib/permissions/access";
+import { PERMISSION_MODULES } from "@/lib/permissions/catalog";
 import { getUserAccount } from "@/lib/services/users";
 
 export default async function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -40,22 +41,49 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           </div>
         }
       />
-      <section className="rounded-xl border border-border bg-white p-5 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">Account</h2>
-          <StatusBadge status={account.status} />
-        </div>
-        <dl className="grid gap-2 text-sm md:grid-cols-2">
-          <Row label="Role" value={account.role.name.replaceAll("_", " ")} />
-          <Row label="Phone" value={account.phone} />
-          <Row label="Department" value={account.department} />
-          <Row label="Designation" value={account.designation} />
-          <Row label="Joined" value={formatDate(account.joiningDate)} />
-          <Row label="Last login" value={formatDate(account.lastLoginAt)} />
-          <Row label="Created" value={formatDate(account.createdAt)} />
-          <Row label="Timezone" value={account.timezone} />
-        </dl>
-      </section>
+      <div className="space-y-4">
+        <section className="rounded-xl border border-border bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Account</h2>
+            <StatusBadge status={account.status} />
+          </div>
+          <dl className="grid gap-2 text-sm md:grid-cols-2">
+            <Row label="Role" value={account.role.name.replaceAll("_", " ")} />
+            <Row label="Phone" value={account.phone} />
+            <Row label="Department" value={account.department} />
+            <Row label="Designation" value={account.designation} />
+            <Row label="Joined" value={formatDate(account.joiningDate)} />
+            <Row label="Last login" value={formatDate(account.lastLoginAt)} />
+            <Row label="Created" value={formatDate(account.createdAt)} />
+            <Row label="Timezone" value={account.timezone} />
+          </dl>
+        </section>
+
+        <section className="rounded-xl border border-border bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Module Access Permissions</h2>
+            <span className="text-xs text-muted">
+              {account.role.name === "SUPER_ADMIN"
+                ? "Full access (Super Admin)"
+                : `${account.resolvedModules.length} module${account.resolvedModules.length === 1 ? "" : "s"} enabled`}
+            </span>
+          </div>
+          {account.resolvedModules.length === 0 ? (
+            <p className="text-sm text-muted">No modules enabled. Edit this user to assign module access.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {PERMISSION_MODULES.filter((mod) => account.resolvedModules.includes(mod.key)).map((mod) => (
+                <span
+                  key={mod.key}
+                  className="inline-flex items-center rounded-lg border border-primary/25 bg-primary-soft/60 px-3 py-1 text-xs font-semibold text-primary"
+                >
+                  {mod.label}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

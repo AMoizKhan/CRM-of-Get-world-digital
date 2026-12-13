@@ -32,24 +32,25 @@ function formatRole(role: string) {
     .join(" ");
 }
 
-function searchTarget(pathname: string, user: CurrentUser) {
-  const routes: [string, string][] = [
-    ["/dashboard/projects", "/dashboard/projects"],
-    ["/dashboard/tasks", "/dashboard/tasks"],
-    ["/dashboard/invoices", "/dashboard/invoices"],
-    ["/dashboard/payments", "/dashboard/payments"],
-    ["/dashboard/leads", "/dashboard/leads"],
-    ["/dashboard/tickets", "/dashboard/tickets"],
-    ["/dashboard/expenses", "/dashboard/expenses"],
-    ["/dashboard/documents", "/dashboard/documents"],
-    ["/dashboard/clients", "/dashboard/clients"],
+function searchTarget(pathname: string, user: CurrentUser): string | null {
+  const routes: { prefix: string; perms: string[] }[] = [
+    { prefix: "/dashboard/clients", perms: ["clients.read"] },
+    { prefix: "/dashboard/projects", perms: ["projects.read", "projects.read.assigned"] },
+    { prefix: "/dashboard/tasks", perms: ["tasks.read", "tasks.read.assigned"] },
+    { prefix: "/dashboard/invoices", perms: ["invoices.read"] },
+    { prefix: "/dashboard/payments", perms: ["payments.read"] },
+    { prefix: "/dashboard/leads", perms: ["leads.read"] },
+    { prefix: "/dashboard/tickets", perms: ["tickets.read", "tickets.read.assigned"] },
+    { prefix: "/dashboard/expenses", perms: ["expenses.read"] },
+    { prefix: "/dashboard/documents", perms: ["documents.read"] },
   ];
-  for (const [prefix, target] of routes) {
-    if (pathname.startsWith(prefix)) return target;
+  for (const route of routes) {
+    if (pathname.startsWith(route.prefix) && canAny(user, route.perms)) {
+      return route.prefix;
+    }
   }
-  if (canAny(user, ["clients.read"])) return "/dashboard/clients";
-  if (canAny(user, ["projects.read", "projects.read.assigned"])) return "/dashboard/projects";
-  return "/dashboard/tasks";
+  const firstPermitted = routes.find((route) => canAny(user, route.perms));
+  return firstPermitted ? firstPermitted.prefix : null;
 }
 
 export function AppShell({
@@ -85,6 +86,7 @@ export function AppShell({
 
   const canNotifications = canAny(user, ["notifications.read"]);
   const canSettings = canAny(user, ["settings.read", "settings.manage"]);
+  const activeSearchTarget = searchTarget(pathname, user);
   const userInitials = initials(user.name);
   const userRole = formatRole(user.role);
 
@@ -193,27 +195,28 @@ export function AppShell({
               {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
 
-            <form
-              className="relative hidden w-full max-w-md sm:block"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const trimmed = query.trim();
-                const target = searchTarget(pathname, user);
-                router.push(trimmed ? `${target}?q=${encodeURIComponent(trimmed)}` : target);
-              }}
-            >
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                ref={searchInputRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search anything..."
-                className="h-10 w-full rounded-xl border border-border/90 bg-slate-50/80 pr-16 pl-10 text-sm text-foreground placeholder:text-slate-400 focus:bg-white"
-              />
-              <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-                Ctrl K
-              </span>
-            </form>
+            {activeSearchTarget ? (
+              <form
+                className="relative hidden w-full max-w-md sm:block"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const trimmed = query.trim();
+                  router.push(trimmed ? `${activeSearchTarget}?q=${encodeURIComponent(trimmed)}` : activeSearchTarget);
+                }}
+              >
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search anything..."
+                  className="h-10 w-full rounded-xl border border-border/90 bg-slate-50/80 pr-16 pl-10 text-sm text-foreground placeholder:text-slate-400 focus:bg-white"
+                />
+                <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                  Ctrl K
+                </span>
+              </form>
+            ) : null}
 
             <div className="flex items-center gap-2 sm:hidden">
               <img src="/logo.png?v=3" alt="" className="h-7 w-9 object-contain" />

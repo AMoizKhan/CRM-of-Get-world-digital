@@ -1,7 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { resolveRange } from "@/lib/dates";
-import { isSheetConfigured, readAllSheetRecords } from "@/lib/google-sheets";
 import { Decimal, formatMoney, sumMoney } from "@/lib/money";
 import { can, canAny, seesFinances } from "@/lib/permissions/access";
 import { projectWhere, taskWhere, ticketWhere } from "@/lib/scope";
@@ -12,8 +11,7 @@ export async function getReports(user: CurrentUser, rangeKey?: string, from?: st
   const range = resolveRange(rangeKey, from, to);
   const financial = seesFinances(user) || can(user, "reports.financial") || can(user, "payments.read");
 
-  try {
-    const [projectStatuses, ticketStatuses, teamTasks] = await Promise.all([
+  const [projectStatuses, ticketStatuses, teamTasks] = await Promise.all([
     prisma.project.groupBy({
       by: ["status"],
       where: projectWhere(user, { archivedAt: null }),
@@ -59,73 +57,19 @@ export async function getReports(user: CurrentUser, rangeKey?: string, from?: st
 
   const profit = revenue.minus(expenses);
 
-    return {
-      range,
-      financial,
-      revenue,
-      expenses,
-      profit,
-      outstanding,
-      paymentCount,
-      projectStatuses: projectStatuses.map((row) => ({ status: row.status, count: row._count._all })),
-      ticketStatuses: ticketStatuses.map((row) => ({ status: row.status, count: row._count._all })),
-      teamTasks: teamTasks.map((row) => ({ status: row.status, count: row._count._all })),
-      formatMoney: (value: Decimal) => formatMoney(value),
-    };
-  } catch {
-    const [projectsRes, financeRes] = await Promise.all([
-      isSheetConfigured("projects")
-        ? readAllSheetRecords("projects").catch(() => ({ records: [] }))
-        : Promise.resolve({ records: [] }),
-      financial && isSheetConfigured("finance")
-        ? readAllSheetRecords("finance").catch(() => ({ records: [] }))
-        : Promise.resolve({ records: [] }),
-    ]);
-
-    const safeDec = (val: unknown) => {
-      try {
-        const s = String(val ?? "").trim();
-        return s ? new Decimal(s) : new Decimal(0);
-      } catch {
-        return new Decimal(0);
-      }
-    };
-
-    const finance = financeRes.records;
-    const completedPayments = finance.filter(
-      (f) => String(f.recordType || "").toUpperCase() === "PAYMENT" && String(f.status || "").toUpperCase() === "COMPLETED",
-    );
-    const expenseRows = finance.filter((f) => String(f.recordType || "").toUpperCase() === "EXPENSE");
-    const openInvoices = finance.filter(
-      (f) =>
-        String(f.recordType || "").toUpperCase() === "INVOICE" &&
-        !["PAID", "CANCELLED"].includes(String(f.status || "").toUpperCase()),
-    );
-
-    const rev = sumMoney(completedPayments.map((p) => safeDec(p.amount).toString()));
-    const exp = sumMoney(expenseRows.map((e) => safeDec(e.amount).toString()));
-    const out = sumMoney(openInvoices.map((i) => safeDec(i.balanceDue || i.amount).toString()));
-
-    const projectCounts = new Map<string, number>();
-    for (const p of projectsRes.records) {
-      const st = String(p.status || "PLANNING").toUpperCase();
-      projectCounts.set(st, (projectCounts.get(st) ?? 0) + 1);
-    }
-
-    return {
-      range,
-      financial,
-      revenue: rev,
-      expenses: exp,
-      profit: rev.minus(exp),
-      outstanding: out,
-      paymentCount: completedPayments.length,
-      projectStatuses: [...projectCounts.entries()].map(([status, count]) => ({ status, count })),
-      ticketStatuses: [] as { status: string; count: number }[],
-      teamTasks: [] as { status: string; count: number }[],
-      formatMoney: (value: Decimal) => formatMoney(value),
-    };
-  }
+  return {
+    range,
+    financial,
+    revenue,
+    expenses,
+    profit,
+    outstanding,
+    paymentCount,
+    projectStatuses: projectStatuses.map((row) => ({ status: row.status, count: row._count._all })),
+    ticketStatuses: ticketStatuses.map((row) => ({ status: row.status, count: row._count._all })),
+    teamTasks: teamTasks.map((row) => ({ status: row.status, count: row._count._all })),
+    formatMoney: (value: Decimal) => formatMoney(value),
+  };
 }
 
 export async function reportExportRows(user: CurrentUser, rangeKey?: string, from?: string, to?: string) {

@@ -1,8 +1,6 @@
 import "server-only";
 import { prisma, nextSequence } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
-import { isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
-import { Decimal } from "@/lib/money";
 import { isoDate } from "@/lib/dates";
 import { formatMoney, money, moneyString, sumMoney } from "@/lib/money";
 import { notifyUser } from "@/lib/notifications";
@@ -149,43 +147,17 @@ const paymentListSelect = {
 export async function listPayments(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   assertCan(user, "payments.read");
   const where = whereFor(query);
-  try {
-    const [items, total] = await Promise.all([
-      prisma.payment.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
-        select: paymentListSelect,
-      }),
-      prisma.payment.count({ where }),
-    ]);
-    return { items, total };
-  } catch {
-    if (!isSheetConfigured("finance")) return { items: [], total: 0 };
-    const page = Math.floor(query.skip / Math.max(1, query.pageSize)) + 1;
-    const sheet = await listSheetRecords("finance", {
-      q: query.q,
-      status: query.status,
-      recordType: "PAYMENT",
-      page,
-      pageSize: query.pageSize,
-    }).catch(() => ({ items: [], total: 0 }));
-    return {
-      items: sheet.items.map((r) => ({
-        id: r.id,
-        reference: String(r.reference || r.id),
-        amount: new Decimal(String(r.amount || "0")),
-        method: (String(r.method || "BANK_TRANSFER").toUpperCase() as "BANK_TRANSFER" | "CASH" | "CARD" | "ONLINE" | "CHECK" | "OTHER"),
-        status: (String(r.status || "COMPLETED").toUpperCase() as PaymentStatus),
-        paidAt: r.paidAt ? new Date(String(r.paidAt)) : new Date(),
-        client: { id: String(r.clientId || ""), name: String(r.clientName || "—") },
-        invoice: null,
-        project: r.projectId ? { id: String(r.projectId), name: "", code: String(r.projectId) } : null,
-      })),
-      total: sheet.total,
-    };
-  }
+  const [items, total] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+      select: paymentListSelect,
+    }),
+    prisma.payment.count({ where }),
+  ]);
+  return { items, total };
 }
 
 export async function getPayment(user: CurrentUser, id: string) {

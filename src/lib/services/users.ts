@@ -3,11 +3,12 @@ import { prisma } from "@/lib/db";
 import { hashPassword, passwordError } from "@/lib/auth/password";
 import { logActivity } from "@/lib/activity";
 import { can, canDeactivateUser, roleChangeError } from "@/lib/permissions/access";
+import { PERMISSION_MODULES, VALID_MODULE_KEYS, modulesFromPermissions } from "@/lib/permissions/catalog";
 import { emptyToNull } from "@/lib/utils";
 import { asDate } from "@/lib/values";
 import type { UserInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { Prisma, UserStatus } from "../../../generated/prisma/client";
+import { Prisma, type UserStatus } from "../../../generated/prisma/client";
 
 const profileSelect = {
   id: true,
@@ -49,21 +50,17 @@ export async function listTeam(
 ) {
   if (!can(user, "team.read")) throw new Error("You do not have permission to do that.");
   const where = whereFor(query, true);
-  try {
-    const [items, total] = await Promise.all([
-      prisma.user.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: { name: "asc" },
-        select: profileSelect,
-      }),
-      prisma.user.count({ where }),
-    ]);
-    return { items, total };
-  } catch {
-    return { items: [], total: 0 };
-  }
+  const [items, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: { name: "asc" },
+      select: profileSelect,
+    }),
+    prisma.user.count({ where }),
+  ]);
+  return { items, total };
 }
 
 export async function listUsers(
@@ -72,21 +69,17 @@ export async function listUsers(
 ) {
   if (!can(user, "users.read")) throw new Error("You do not have permission to do that.");
   const where = whereFor(query, false);
-  try {
-    const [items, total] = await Promise.all([
-      prisma.user.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: { createdAt: "desc" },
-        select: profileSelect,
-      }),
-      prisma.user.count({ where }),
-    ]);
-    return { items, total };
-  } catch {
-    return { items: [], total: 0 };
-  }
+  const [items, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: { createdAt: "desc" },
+      select: profileSelect,
+    }),
+    prisma.user.count({ where }),
+  ]);
+  return { items, total };
 }
 
 export async function getTeamMember(user: CurrentUser, id: string) {
@@ -111,11 +104,20 @@ export async function getTeamMember(user: CurrentUser, id: string) {
 
 export async function getUserAccount(user: CurrentUser, id: string) {
   if (!can(user, "users.read")) throw new Error("You do not have permission to do that.");
-  return prisma.user.findFirst({
+  const row = await prisma.user.findFirst({
     where: { id },
     select: {
       ...profileSelect,
       deletedAt: true,
+      allowedModules: true,
+      role: {
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          permissions: { include: { permission: { select: { key: true } } } },
+        },
+      },
       projectMemberships: {
         take: 8,
         select: { project: { select: { id: true, name: true, code: true, status: true } } },
@@ -128,6 +130,14 @@ export async function getUserAccount(user: CurrentUser, id: string) {
       },
     },
   });
+  if (!row) return null;
+  const resolvedModules =
+    row.role.name === "SUPER_ADMIN"
+      ? PERMISSION_MODULES.map((m) => m.key)
+      : Array.isArray(row.allowedModules)
+        ? row.allowedModules.filter((m): m is string => typeof m === "string")
+        : modulesFromPermissions(row.role.permissions.map((p) => p.permission.key));
+  return { ...row, resolvedModules };
 }
 
 export async function getUserForEdit(user: CurrentUser, id: string, mode: "team" | "users") {
@@ -145,10 +155,36 @@ export async function getUserForEdit(user: CurrentUser, id: string, mode: "team"
       joiningDate: true,
       status: true,
       roleId: true,
-      role: { select: { name: true } },
+      allowedModules: true,
+      role: {
+        select: {
+          name: true,
+          permissions: { include: { permission: { select: { key: true } } } },
+        },
+      },
     },
   });
-  return row;
+  if (!row) return null;
+  const resolvedModules = Array.isArray(row.allowedModules)
+    ? row.allowedModules.filter((m): m is string => typeof m === "string")
+    : modulesFromPermissions(row.role.permissions.map((p) => p.permission.key));
+  return { ...row, resolvedModules };
+}
+
+function sanitizeAllowedModules(
+  actor: CurrentUser,
+  targetRoleName: string,
+  modules?: string[],
+): Prisma.InputJsonValue | typeof Prisma.JsonNull | undefined {
+  if (targetRoleName === "SUPER_ADMIN") return Prisma.JsonNull;
+  if (modules === undefined) return undefined;
+  const restricted = new Set(PERMISSION_MODULES.filter((m) => m.superAdminOnly).map((m) => m.key));
+  const cleaned = [...new Set(modules)].filter((key) => {
+    if (!VALID_MODULE_KEYS.has(key)) return false;
+    if (actor.role !== "SUPER_ADMIN" && restricted.has(key)) return false;
+    return true;
+  });
+  return cleaned;
 }
 
 async function assertRoleChange(actor: CurrentUser, targetId: string, nextRoleId: string) {
@@ -209,8 +245,13 @@ export async function createUserAccount(
   if (existing) throw new Error("That email is already in use.");
 
   const passwordHash = await hashPassword(password);
+  const allowedModules = sanitizeAllowedModules(actor, nextRole.name, input.allowedModules);
   const created = await prisma.user.create({
-    data: { ...userData(input), passwordHash },
+    data: {
+      ...userData(input),
+      passwordHash,
+      ...(allowedModules !== undefined ? { allowedModules } : {}),
+    },
     select: { id: true, name: true, email: true },
   });
   await logActivity({
@@ -253,10 +294,16 @@ export async function updateUserAccount(
     passwordHash = await hashPassword(password);
   }
 
+  const nextRole = await prisma.role.findUnique({ where: { id: input.roleId }, select: { name: true } });
+  const allowedModules = nextRole
+    ? sanitizeAllowedModules(actor, nextRole.name, input.allowedModules)
+    : undefined;
+
   const updated = await prisma.user.update({
     where: { id },
     data: {
       ...userData(input),
+      ...(allowedModules !== undefined ? { allowedModules } : {}),
       ...(passwordHash ? { passwordHash, mustChangePassword: false } : {}),
     },
     select: { id: true, name: true },

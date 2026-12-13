@@ -15,7 +15,7 @@ export default async function NewTeamMemberPage() {
         title="Add team member"
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Team", href: "/dashboard/team" }, { label: "New" }]}
       />
-      <UserForm mode="team" roles={roles} />
+      <UserForm mode="team" roles={roles} isSuperAdmin={user.role === "SUPER_ADMIN"} />
     </div>
   );
 }

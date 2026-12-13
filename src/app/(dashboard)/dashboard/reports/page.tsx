@@ -4,7 +4,7 @@ import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/permissions/access";
+import { canAny } from "@/lib/permissions/access";
 import { getReports } from "@/lib/services/reports";
 import { one } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ export default async function ReportsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await requireUser();
-  if (!can(user, "reports.read")) return <Forbidden />;
+  if (!canAny(user, ["reports.read", "reports.financial"])) return <Forbidden />;
   const params = await searchParams;
   const range = one(params.range) || "30d";
   const from = one(params.from) || "";

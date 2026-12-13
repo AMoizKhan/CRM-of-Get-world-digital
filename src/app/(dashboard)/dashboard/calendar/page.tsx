@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ImportButton } from "@/components/layout/import-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireUser } from "@/lib/auth/session";
@@ -32,9 +33,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Calendar" }]}
         action={
           can(user, "calendar.create") ? (
-            <Link href="/dashboard/calendar/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
-              New event
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <ImportButton module="calendar" label="Calendar Events" />
+              <Link href="/dashboard/calendar/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+                New event
+              </Link>
+            </div>
           ) : null
         }
       />

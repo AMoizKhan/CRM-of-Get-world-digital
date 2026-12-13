@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DataTable } from "@/components/layout/data-table";
+import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBadge } from "@/components/ui/badge";
@@ -39,9 +40,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Payments" }]}
         action={
           can(user, "payments.create") ? (
-            <Link href="/dashboard/payments/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
-              Record payment
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <ImportButton module="payments" label="Payments" />
+              <Link href="/dashboard/payments/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+                Record payment
+              </Link>
+            </div>
           ) : null
         }
       />

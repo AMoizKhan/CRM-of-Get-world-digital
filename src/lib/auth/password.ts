@@ -11,9 +11,6 @@ export function verifyPassword(password: string, passwordHash: string) {
 }
 
 export function passwordError(password: string) {
-  if (password.length < 12) return "Use at least 12 characters.";
-  if (!/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
-    return "Use at least one letter and one number.";
-  }
+  if (password.trim().length < 4) return "Use at least 4 characters.";
   return null;
 }

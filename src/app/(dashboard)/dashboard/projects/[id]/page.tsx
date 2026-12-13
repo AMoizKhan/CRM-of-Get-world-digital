@@ -7,6 +7,7 @@ import { ProjectMilestoneForm } from "@/components/forms/project-milestone-form"
 import { ConfirmButton } from "@/components/layout/confirm-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
+import { PdfPreviewActions } from "@/components/pdf/pdf-preview-actions";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
@@ -74,7 +75,13 @@ export default async function ProjectDetailPage({
         description={project.client.companyName ? `${project.client.name} · ${project.client.companyName}` : project.client.name}
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: project.name }]}
         action={
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <PdfPreviewActions
+              previewUrl={`/api/service-agreement/pdf?projectId=${project.id}`}
+              downloadUrl={`/api/service-agreement/pdf?projectId=${project.id}&download=1`}
+              label="Agreement"
+              modalTitle={`Service Agreement · ${project.name}`}
+            />
             {can(user, "projects.update") ? (
               <Link href={`/dashboard/projects/${project.id}/edit`} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
                 Edit

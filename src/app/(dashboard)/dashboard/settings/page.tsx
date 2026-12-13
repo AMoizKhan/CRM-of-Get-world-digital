@@ -3,7 +3,7 @@ import { CompanySettingsForm, NotificationPreferencesForm, PasswordSettingsForm 
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/permissions/access";
+import { can, canAny } from "@/lib/permissions/access";
 import { getCompanyProfile, getOwnPreferences } from "@/lib/services/settings";
 import { one } from "@/lib/utils";
 
@@ -16,7 +16,7 @@ const sections = [
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
-  if (!can(user, "settings.read")) return <Forbidden />;
+  if (!canAny(user, ["settings.read", "settings.manage"])) return <Forbidden />;
   const params = await searchParams;
   const section = (one(params.section) || "company") as (typeof sections)[number]["key"];
 

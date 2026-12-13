@@ -1,8 +1,6 @@
 import "server-only";
 import { prisma, nextSequence } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
-import { isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
-import { Decimal } from "@/lib/money";
 import { notifyUser } from "@/lib/notifications";
 import { can } from "@/lib/permissions/access";
 import { canReadProject, projectWhere } from "@/lib/scope";
@@ -59,56 +57,29 @@ async function assertUniqueCode(tx: Prisma.TransactionClient, code: string, excl
 export async function listProjects(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   if (!canListProjects(user)) throw new Error("You do not have permission to do that.");
   const where = listWhere(user, query);
-  try {
-    const [items, total] = await Promise.all([
-      prisma.project.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          status: true,
-          priority: true,
-          deadline: true,
-          estimatedBudget: true,
-          archivedAt: true,
-          createdAt: true,
-          client: { select: { id: true, name: true } },
-          manager: { select: { id: true, name: true } },
-        },
-      }),
-      prisma.project.count({ where }),
-    ]);
-    return { items, total };
-  } catch {
-    if (!isSheetConfigured("projects")) return { items: [], total: 0 };
-    const page = Math.floor(query.skip / Math.max(1, query.pageSize)) + 1;
-    const sheet = await listSheetRecords("projects", {
-      q: query.q,
-      status: query.status,
-      page,
-      pageSize: query.pageSize,
-    }).catch(() => ({ items: [], total: 0 }));
-    return {
-      items: sheet.items.map((r) => ({
-        id: r.id,
-        name: String(r.name || ""),
-        code: String(r.code || r.id),
-        status: (String(r.status || "PLANNING").toUpperCase() as ProjectStatus),
-        priority: (String(r.priority || "MEDIUM").toUpperCase() as Priority),
-        deadline: r.deadline ? new Date(String(r.deadline)) : null,
-        estimatedBudget: r.estimatedBudget ? new Decimal(String(r.estimatedBudget)) : null,
-        archivedAt: r.deletedAt ? new Date(r.deletedAt) : null,
-        createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
-        client: { id: String(r.clientId || ""), name: String(r.clientName || "—") },
-        manager: r.managerName ? { id: "", name: String(r.managerName) } : null,
-      })),
-      total: sheet.total,
-    };
-  }
+  const [items, total] = await Promise.all([
+    prisma.project.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        status: true,
+        priority: true,
+        deadline: true,
+        estimatedBudget: true,
+        archivedAt: true,
+        createdAt: true,
+        client: { select: { id: true, name: true } },
+        manager: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.project.count({ where }),
+  ]);
+  return { items, total };
 }
 
 const projectDetailInclude = {

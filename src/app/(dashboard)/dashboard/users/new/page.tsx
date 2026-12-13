@@ -15,7 +15,7 @@ export default async function NewUserPage() {
         title="Add user"
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Users", href: "/dashboard/users" }, { label: "New" }]}
       />
-      <UserForm mode="users" roles={roles} />
+      <UserForm mode="users" roles={roles} isSuperAdmin={user.role === "SUPER_ADMIN"} />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ReactNode } from "react";
 import { Search } from "lucide-react";
 import { pageCount } from "@/lib/utils";
+import { ForbiddenPage } from "./forbidden-page";
 
 export function Filters({
   q,
@@ -91,12 +92,5 @@ export function EmptyState({ title, body }: { title: string; body: string }) {
 }
 
 export function Forbidden() {
-  return (
-    <div className="rounded-2xl border border-border bg-white p-8 shadow-sm">
-      <h1 className="text-xl font-semibold text-foreground">You do not have access</h1>
-      <p className="mt-2 text-sm text-muted">
-        Your role does not include permission for this page. Ask a Super Admin if you need it.
-      </p>
-    </div>
-  );
+  return <ForbiddenPage />;
 }

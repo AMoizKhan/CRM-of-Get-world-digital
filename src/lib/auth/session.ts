@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { can, canAny } from "@/lib/permissions/access";
+import { permissionsForModules } from "@/lib/permissions/catalog";
 import type { CurrentUser } from "@/types/auth";
 import { hashToken, newToken, SESSION_COOKIE, SESSION_HOURS } from "./tokens";
 
@@ -76,6 +77,15 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const user = session.user;
   if (user.deletedAt || user.status !== "ACTIVE") return null;
 
+  const customModules =
+    user.role.name !== "SUPER_ADMIN" && Array.isArray(user.allowedModules)
+      ? user.allowedModules.filter((item): item is string => typeof item === "string")
+      : null;
+
+  const permissions = customModules
+    ? permissionsForModules(customModules)
+    : user.role.permissions.map((item) => item.permission.key);
+
   return {
     id: user.id,
     name: user.name,
@@ -86,7 +96,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     status: user.status,
     roleId: user.roleId,
     role: user.role.name,
-    permissions: user.role.permissions.map((item) => item.permission.key),
+    permissions,
     timezone: user.timezone,
   };
 });

@@ -4,11 +4,12 @@ import { archiveClientAction } from "@/actions/clients";
 import { ConfirmButton } from "@/components/layout/confirm-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
+import { PdfPreviewActions } from "@/components/pdf/pdf-preview-actions";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
-import { can } from "@/lib/permissions/access";
+import { can, canAny } from "@/lib/permissions/access";
 import { getClient } from "@/lib/services/clients";
 import { prisma } from "@/lib/db";
 
@@ -18,13 +19,20 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const client = await getClient(user, id);
   if (!client) notFound();
-  const activity = await prisma.activityLog.findMany({
-    where: { entityType: "Client", entityId: id },
-    orderBy: { createdAt: "desc" },
-    take: 8,
-    select: { id: true, action: true, createdAt: true, user: { select: { name: true } } },
-  });
-  const showMoney = can(user, "invoices.read") || can(user, "payments.read");
+  const showProjects = canAny(user, ["projects.read", "projects.read.assigned"]);
+  const showTickets = canAny(user, ["tickets.read", "tickets.read.assigned"]);
+  const showInvoices = can(user, "invoices.read");
+  const showPayments = can(user, "payments.read");
+  const showDocuments = can(user, "documents.read");
+  const showActivity = can(user, "activity.read");
+  const activity = showActivity
+    ? await prisma.activityLog.findMany({
+        where: { entityType: "Client", entityId: id },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        select: { id: true, action: true, createdAt: true, user: { select: { name: true } } },
+      })
+    : [];
 
   return (
     <div>
@@ -33,7 +41,13 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
         description={client.companyName || "Client profile"}
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Clients", href: "/dashboard/clients" }, { label: client.name }]}
         action={
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <PdfPreviewActions
+              previewUrl={`/api/service-agreement/pdf?clientId=${client.id}`}
+              downloadUrl={`/api/service-agreement/pdf?clientId=${client.id}&download=1`}
+              label="Agreement"
+              modalTitle={`Service Agreement · ${client.companyName || client.name}`}
+            />
             {can(user, "clients.update") ? (
               <Link href={`/dashboard/clients/${client.id}/edit`} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
                 Edit
@@ -65,27 +79,35 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
           {client.notes ? <p className="mt-4 whitespace-pre-wrap text-sm text-muted">{client.notes}</p> : null}
         </section>
         <div className="space-y-4 lg:col-span-2">
-          <Related title="Projects" href="/dashboard/projects/new" empty="No projects" rows={client.projects.map((item) => ({ href: `/dashboard/projects/${item.id}`, title: `${item.code} · ${item.name}`, meta: item.status }))} />
-          <Related title="Tickets" empty="No tickets" rows={client.tickets.map((item) => ({ href: `/dashboard/tickets/${item.id}`, title: `${item.number} · ${item.subject}`, meta: item.status }))} />
-          {showMoney ? (
-            <>
-              <Related title="Invoices" empty="No invoices" rows={client.invoices.map((item) => ({ href: `/dashboard/invoices/${item.id}`, title: item.number, meta: `${item.status} · ${formatMoney(item.total, item.currency)}` }))} />
-              <Related title="Payments" empty="No payments" rows={client.payments.map((item) => ({ href: `/dashboard/payments/${item.id}`, title: item.reference, meta: `${item.status} · ${formatMoney(item.amount)}` }))} />
-            </>
+          {showProjects ? (
+            <Related title="Projects" href="/dashboard/projects/new" empty="No projects" rows={client.projects.map((item) => ({ href: `/dashboard/projects/${item.id}`, title: `${item.code} · ${item.name}`, meta: item.status }))} />
           ) : null}
-          <Related title="Documents" empty="No documents" rows={client.documents.map((item) => ({ href: `/dashboard/documents/${item.id}`, title: item.originalName, meta: item.category }))} />
-          <section className="rounded-xl border border-border bg-white p-5 shadow-sm">
-            <h2 className="mb-3 font-semibold">Activity</h2>
-            {activity.length === 0 ? <p className="text-sm text-muted">No activity yet.</p> : null}
-            <ul className="space-y-2 text-sm">
-              {activity.map((item) => (
-                <li key={item.id} className="flex justify-between gap-4">
-                  <span>{item.action.replaceAll(".", " ")}{item.user ? ` · ${item.user.name}` : ""}</span>
-                  <span className="text-muted">{formatDate(item.createdAt)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {showTickets ? (
+            <Related title="Tickets" empty="No tickets" rows={client.tickets.map((item) => ({ href: `/dashboard/tickets/${item.id}`, title: `${item.number} · ${item.subject}`, meta: item.status }))} />
+          ) : null}
+          {showInvoices ? (
+            <Related title="Invoices" empty="No invoices" rows={client.invoices.map((item) => ({ href: `/dashboard/invoices/${item.id}`, title: item.number, meta: `${item.status} · ${formatMoney(item.total, item.currency)}` }))} />
+          ) : null}
+          {showPayments ? (
+            <Related title="Payments" empty="No payments" rows={client.payments.map((item) => ({ href: `/dashboard/payments/${item.id}`, title: item.reference, meta: `${item.status} · ${formatMoney(item.amount)}` }))} />
+          ) : null}
+          {showDocuments ? (
+            <Related title="Documents" empty="No documents" rows={client.documents.map((item) => ({ href: `/dashboard/documents/${item.id}`, title: item.originalName, meta: item.category }))} />
+          ) : null}
+          {showActivity ? (
+            <section className="rounded-xl border border-border bg-white p-5 shadow-sm">
+              <h2 className="mb-3 font-semibold">Activity</h2>
+              {activity.length === 0 ? <p className="text-sm text-muted">No activity yet.</p> : null}
+              <ul className="space-y-2 text-sm">
+                {activity.map((item) => (
+                  <li key={item.id} className="flex justify-between gap-4">
+                    <span>{item.action.replaceAll(".", " ")}{item.user ? ` · ${item.user.name}` : ""}</span>
+                    <span className="text-muted">{formatDate(item.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
       </div>
     </div>

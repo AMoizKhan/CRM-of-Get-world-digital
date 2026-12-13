@@ -159,6 +159,7 @@ model User {
   lastLoginAt          DateTime?
   timezone             String     @default("Asia/Karachi")
   notificationPrefs    Json?
+  allowedModules       Json?
   mustChangePassword   Boolean    @default(false)
   deletedAt            DateTime?
   createdAt            DateTime   @default(now())

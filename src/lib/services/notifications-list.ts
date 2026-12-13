@@ -9,30 +9,26 @@ export async function listMyNotifications(user: CurrentUser, query: { skip: numb
     userId: user.id,
     ...(query.unreadOnly ? { readAt: null } : {}),
   };
-  try {
-    const [items, total, unread] = await Promise.all([
-      prisma.notification.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          type: true,
-          title: true,
-          body: true,
-          link: true,
-          readAt: true,
-          createdAt: true,
-        },
-      }),
-      prisma.notification.count({ where }),
-      prisma.notification.count({ where: { userId: user.id, readAt: null } }),
-    ]);
-    return { items, total, unread };
-  } catch {
-    return { items: [], total: 0, unread: 0 };
-  }
+  const [items, total, unread] = await Promise.all([
+    prisma.notification.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        body: true,
+        link: true,
+        readAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.notification.count({ where }),
+    prisma.notification.count({ where: { userId: user.id, readAt: null } }),
+  ]);
+  return { items, total, unread };
 }
 
 export async function markNotificationRead(user: CurrentUser, id: string) {

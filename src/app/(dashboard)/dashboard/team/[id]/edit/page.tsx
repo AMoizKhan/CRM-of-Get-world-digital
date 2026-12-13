@@ -30,6 +30,7 @@ export default async function EditTeamMemberPage({ params }: { params: Promise<{
         id={id}
         mode="team"
         roles={roles}
+        isSuperAdmin={user.role === "SUPER_ADMIN"}
         initial={{
           name: member.name,
           email: member.email,
@@ -40,6 +41,7 @@ export default async function EditTeamMemberPage({ params }: { params: Promise<{
           roleId: member.roleId,
           status: member.status,
           password: "",
+          allowedModules: member.resolvedModules,
         }}
       />
     </div>

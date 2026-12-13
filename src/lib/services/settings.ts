@@ -2,7 +2,6 @@ import "server-only";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
-import { getSheetRecordById, isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
 import { hashPassword, passwordError, verifyPassword } from "@/lib/auth/password";
 import { hashToken, SESSION_COOKIE } from "@/lib/auth/tokens";
 import { can } from "@/lib/permissions/access";
@@ -18,55 +17,11 @@ import type { Prisma } from "../../../generated/prisma/client";
 
 export async function getCompanyProfile(user: CurrentUser) {
   if (!can(user, "settings.manage")) throw new Error("You do not have permission to do that.");
-  try {
-    return await prisma.companySetting.upsert({
-      where: { id: "default" },
-      update: {},
-      create: { id: "default" },
-    });
-  } catch {
-    if (isSheetConfigured("company")) {
-      const byDefault = await getSheetRecordById("company", "default").catch(() => ({ record: null }));
-      const rec =
-        byDefault.record ??
-        (await listSheetRecords("company", { page: 1, pageSize: 1 }).catch(() => ({ items: [] }))).items[0] ??
-        null;
-      if (rec) {
-        return {
-          id: rec.id,
-          companyName: String(rec.companyName || "GetWorld Digital"),
-          website: String(rec.website || ""),
-          email: String(rec.email || ""),
-          phone: String(rec.phone || "") || null,
-          address: String(rec.address || "") || null,
-          invoicePrefix: String(rec.invoicePrefix || "GWD"),
-          currency: String(rec.currency || "USD"),
-          timezone: String(rec.timezone || "UTC"),
-          taxRate: String(rec.taxRate || "0"),
-          invoiceNotes: String(rec.invoiceNotes || "") || null,
-          logoStoredName: null as string | null,
-          createdAt: rec.createdAt ? new Date(rec.createdAt) : new Date(),
-          updatedAt: rec.updatedAt ? new Date(rec.updatedAt) : new Date(),
-        };
-      }
-    }
-    return {
-      id: "default",
-      companyName: "GetWorld Digital",
-      website: "https://getworld.digital",
-      email: "hello@getworld.digital",
-      phone: null as string | null,
-      address: null as string | null,
-      invoicePrefix: "GWD",
-      currency: "USD",
-      timezone: "UTC",
-      taxRate: "0",
-      invoiceNotes: null as string | null,
-      logoStoredName: null as string | null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-  }
+  return prisma.companySetting.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
 }
 
 export async function saveCompanyProfile(user: CurrentUser, input: CompanyInput, logoStoredName?: string | null) {
@@ -133,14 +88,10 @@ export async function changeOwnPassword(user: CurrentUser, currentPassword: stri
 
 export async function getOwnPreferences(user: CurrentUser) {
   if (!can(user, "settings.read")) throw new Error("You do not have permission to do that.");
-  try {
-    return await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { timezone: true, notificationPrefs: true },
-    });
-  } catch {
-    return { timezone: user.timezone || "UTC", notificationPrefs: {} };
-  }
+  return prisma.user.findUnique({
+    where: { id: user.id },
+    select: { timezone: true, notificationPrefs: true },
+  });
 }
 
 export async function saveOwnPreferences(

@@ -1,8 +1,6 @@
 import "server-only";
 import { prisma, nextSequence } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
-import { isSheetConfigured, listSheetRecords } from "@/lib/google-sheets";
-import { Decimal } from "@/lib/money";
 import { isoDate, todayIso } from "@/lib/dates";
 import { calculateInvoice, deriveInvoiceStatus, money, moneyString, sumMoney, type InvoiceStatusName } from "@/lib/money";
 import { can } from "@/lib/permissions/access";
@@ -135,53 +133,27 @@ export async function syncInvoiceFromPayments(
 export async function listInvoices(user: CurrentUser, query: { q?: string; status?: string; skip: number; pageSize: number }) {
   assertCan(user, "invoices.read");
   const where = whereFor(query);
-  try {
-    const [items, total] = await Promise.all([
-      prisma.invoice.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
-        select: {
-          id: true,
-          number: true,
-          issueDate: true,
-          dueDate: true,
-          currency: true,
-          total: true,
-          balanceDue: true,
-          status: true,
-          client: { select: { id: true, name: true, companyName: true } },
-        },
-      }),
-      prisma.invoice.count({ where }),
-    ]);
-    return { items, total };
-  } catch {
-    if (!isSheetConfigured("finance")) return { items: [], total: 0 };
-    const page = Math.floor(query.skip / Math.max(1, query.pageSize)) + 1;
-    const sheet = await listSheetRecords("finance", {
-      q: query.q,
-      status: query.status,
-      recordType: "INVOICE",
-      page,
-      pageSize: query.pageSize,
-    }).catch(() => ({ items: [], total: 0 }));
-    return {
-      items: sheet.items.map((r) => ({
-        id: r.id,
-        number: String(r.reference || r.id),
-        issueDate: r.issueDate ? new Date(String(r.issueDate)) : new Date(),
-        dueDate: r.dueDate ? new Date(String(r.dueDate)) : new Date(),
-        currency: String(r.currency || "USD"),
-        total: new Decimal(String(r.amount || "0")),
-        balanceDue: new Decimal(String(r.balanceDue || r.amount || "0")),
-        status: (String(r.status || "DRAFT").toUpperCase() as InvoiceStatus),
-        client: { id: String(r.clientId || ""), name: String(r.clientName || "—"), companyName: null },
-      })),
-      total: sheet.total,
-    };
-  }
+  const [items, total] = await Promise.all([
+    prisma.invoice.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
+      select: {
+        id: true,
+        number: true,
+        issueDate: true,
+        dueDate: true,
+        currency: true,
+        total: true,
+        balanceDue: true,
+        status: true,
+        client: { select: { id: true, name: true, companyName: true } },
+      },
+    }),
+    prisma.invoice.count({ where }),
+  ]);
+  return { items, total };
 }
 
 export async function getInvoice(user: CurrentUser, id: string) {

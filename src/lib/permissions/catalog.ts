@@ -81,3 +81,50 @@ export const ROLE_PERMISSIONS: Record<"SUPER_ADMIN" | "ADMIN" | "TEAM_MEMBER", P
     "team.read",
   ],
 };
+
+export interface PermissionModuleDefinition {
+  key: string;
+  label: string;
+  description: string;
+  permissions: PermissionKey[];
+  superAdminOnly?: boolean;
+}
+
+export const PERMISSION_MODULES: PermissionModuleDefinition[] = [
+  { key: "clients", label: "Clients", description: "View, create, edit, archive & import clients", permissions: ["clients.create", "clients.read", "clients.update", "clients.delete"] },
+  { key: "leads", label: "Leads", description: "Full access to leads, follow-ups & conversion", permissions: ["leads.create", "leads.read", "leads.update", "leads.delete", "leads.convert"] },
+  { key: "projects", label: "Projects", description: "Manage projects, milestones & comments", permissions: ["projects.create", "projects.read", "projects.read.assigned", "projects.update", "projects.delete"] },
+  { key: "tasks", label: "Tasks", description: "Manage tasks, kanban & assignments", permissions: ["tasks.create", "tasks.read", "tasks.read.assigned", "tasks.update", "tasks.delete"] },
+  { key: "tickets", label: "Tickets", description: "Manage support tickets & internal notes", permissions: ["tickets.create", "tickets.read", "tickets.read.assigned", "tickets.update", "tickets.delete", "tickets.internal"] },
+  { key: "invoices", label: "Invoices", description: "Create, edit, PDF preview & email invoices", permissions: ["invoices.read", "invoices.create", "invoices.update"] },
+  { key: "payments", label: "Payments", description: "Record and track client payments", permissions: ["payments.read", "payments.create", "payments.update"] },
+  { key: "expenses", label: "Expenses", description: "Track company expenses & receipts", permissions: ["expenses.read", "expenses.create", "expenses.update", "expenses.delete"] },
+  { key: "reports", label: "Reports", description: "Operational & financial analytics reports", permissions: ["reports.read", "reports.financial"] },
+  { key: "team", label: "Team", description: "View and manage team directory", permissions: ["team.read", "team.create", "team.update"] },
+  { key: "calendar", label: "Calendar", description: "View and schedule calendar events", permissions: ["calendar.read", "calendar.create", "calendar.update"] },
+  { key: "documents", label: "Documents", description: "Upload, view & manage documents", permissions: ["documents.read", "documents.create", "documents.delete"] },
+  { key: "notifications", label: "Notifications", description: "View personal reminders & alerts", permissions: ["notifications.read"] },
+  { key: "activity", label: "Activity Logs", description: "Inspect system audit trail", permissions: ["activity.read"] },
+  { key: "users", label: "User Management", description: "Create, edit & deactivate CRM users", permissions: ["users.create", "users.read", "users.update", "users.delete"], superAdminOnly: true },
+  { key: "roles", label: "Roles & Permissions", description: "Manage CRM roles & permissions", permissions: ["roles.read", "roles.manage"], superAdminOnly: true },
+  { key: "settings", label: "Settings", description: "Company profile & CRM settings", permissions: ["settings.read", "settings.manage"], superAdminOnly: true },
+];
+
+export const VALID_MODULE_KEYS = new Set(PERMISSION_MODULES.map((m) => m.key));
+
+export function permissionsForModules(modules: string[]): PermissionKey[] {
+  const keys = new Set<PermissionKey>();
+  for (const modKey of modules) {
+    const def = PERMISSION_MODULES.find((m) => m.key === modKey);
+    if (!def) continue;
+    for (const perm of def.permissions) {
+      keys.add(perm);
+    }
+  }
+  return [...keys];
+}
+
+export function modulesFromPermissions(permissions: string[]): string[] {
+  const permSet = new Set(permissions);
+  return PERMISSION_MODULES.filter((m) => m.permissions.some((p) => permSet.has(p))).map((m) => m.key);
+}

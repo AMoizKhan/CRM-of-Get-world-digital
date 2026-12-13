@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DataTable } from "@/components/layout/data-table";
+import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBadge } from "@/components/ui/badge";
@@ -44,9 +45,12 @@ export default async function LeadsPage({
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Leads" }]}
         action={
           can(user, "leads.create") ? (
-            <Link href="/dashboard/leads/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
-              Add lead
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <ImportButton module="leads" label="Leads" />
+              <Link href="/dashboard/leads/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+                Add lead
+              </Link>
+            </div>
           ) : null
         }
       />
@@ -54,15 +58,13 @@ export default async function LeadsPage({
       {items.length === 0 ? (
         <EmptyState title="No leads yet" body="Add a lead to track outreach and follow-ups." />
       ) : (
-        <DataTable columns={["Name", "Company", "Contact", "Source", "Budget", "Follow-up", "Status", ""]}>
+        <DataTable columns={["Name", "Company", "Email", "Phone", "Source", "Budget", "Follow-up", "Status", ""]}>
           {items.map((lead) => (
             <tr key={lead.id}>
               <td className="px-4 py-3 font-medium">{lead.name}</td>
               <td className="px-4 py-3">{lead.company || "—"}</td>
-              <td className="px-4 py-3">
-                <div>{lead.email || "—"}</div>
-                <div className="text-xs text-muted">{lead.phone}</div>
-              </td>
+              <td className="px-4 py-3">{lead.email || "—"}</td>
+              <td className="px-4 py-3 whitespace-nowrap">{lead.phone || "—"}</td>
               <td className="px-4 py-3">{lead.source.replaceAll("_", " ")}</td>
               <td className="px-4 py-3">{lead.estimatedBudget ? formatMoney(lead.estimatedBudget) : "—"}</td>
               <td className="px-4 py-3">{formatDate(lead.nextFollowUp)}</td>

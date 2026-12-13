@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_PERMISSIONS } from "./catalog";
+import { passwordError } from "@/lib/auth/password";
+import {
+  PERMISSION_MODULES,
+  ROLE_PERMISSIONS,
+  modulesFromPermissions,
+  permissionsForModules,
+} from "./catalog";
 import { can, canDeactivateUser, roleChangeError, seesFinances } from "./access";
 
 describe("role permissions", () => {
@@ -54,5 +60,29 @@ describe("role permissions", () => {
     expect(can(admin, "clients.delete")).toBe(true);
     expect(can(member, "projects.read")).toBe(false);
     expect(can(member, "projects.read.assigned")).toBe(true);
+  });
+
+  it("expands selected module keys to full module permissions", () => {
+    const leadsOnly = permissionsForModules(["leads"]);
+    expect(leadsOnly).toEqual([
+      "leads.create",
+      "leads.read",
+      "leads.update",
+      "leads.delete",
+      "leads.convert",
+    ]);
+    const restrictedUser = { id: "u1", role: "TEAM_MEMBER", permissions: leadsOnly };
+    expect(can(restrictedUser, "leads.read")).toBe(true);
+    expect(can(restrictedUser, "leads.convert")).toBe(true);
+    expect(can(restrictedUser, "clients.read")).toBe(false);
+    expect(can(restrictedUser, "invoices.read")).toBe(false);
+    expect(modulesFromPermissions(leadsOnly)).toEqual(["leads"]);
+    expect(PERMISSION_MODULES.length).toBeGreaterThanOrEqual(15);
+  });
+
+  it("uses the relaxed 4-character minimum password policy", () => {
+    expect(passwordError("123")).toMatch(/4 characters/i);
+    expect(passwordError("1234")).toBeNull();
+    expect(passwordError("pass")).toBeNull();
   });
 });

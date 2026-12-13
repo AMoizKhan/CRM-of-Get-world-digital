@@ -8,13 +8,15 @@ export function AppToaster() {
   return (
     <Sonner
       position="top-right"
-      richColors
       closeButton
-      duration={6000}
+      duration={5000}
+      visibleToasts={4}
+      gap={10}
+      offset={20}
       toastOptions={{
-        style: {
-          borderRadius: "12px",
-        },
+        duration: 5000,
+        className: "gwd-toast",
+        descriptionClassName: "gwd-toast-desc",
       }}
     />
   );

@@ -13,7 +13,7 @@ export const forgotSchema = z.object({
 
 export const resetSchema = z.object({
   token: z.string().min(20),
-  password: z.string().min(12, "Use at least 12 characters.").max(200),
+  password: z.string().min(4, "Use at least 4 characters.").max(200),
 });
 
 export const clientSchema = z.object({
@@ -153,6 +153,7 @@ export const userSchema = z.object({
   roleId: idSchema,
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]),
   password: z.string().max(200).optional().or(z.literal("")),
+  allowedModules: z.array(z.string()).optional(),
 });
 
 export const eventSchema = z.object({
@@ -181,7 +182,7 @@ export const companySchema = z.object({
 
 export const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(12).max(200),
+  newPassword: z.string().min(4, "Use at least 4 characters.").max(200),
 });
 
 export const preferenceSchema = z.object({

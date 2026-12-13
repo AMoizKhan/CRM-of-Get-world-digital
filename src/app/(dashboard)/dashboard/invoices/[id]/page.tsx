@@ -6,6 +6,7 @@ import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
+import { PdfPreviewActions } from "@/components/pdf/pdf-preview-actions";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/dates";
@@ -30,9 +31,19 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Invoices", href: "/dashboard/invoices" }, { label: invoice.number }]}
         action={
           <div className="flex flex-wrap items-center gap-3">
-            <a href={`/api/invoices/${invoice.id}/pdf`} className="inline-flex h-10 items-center rounded-lg border border-border bg-white px-4 text-sm font-medium">
-              Download PDF
-            </a>
+            <PdfPreviewActions
+              previewUrl={`/api/invoices/${invoice.id}/pdf`}
+              downloadUrl={`/api/invoices/${invoice.id}/pdf?download=1`}
+              label="Invoice PDF"
+              modalTitle={`Invoice ${invoice.number}`}
+              variant="primary"
+            />
+            <PdfPreviewActions
+              previewUrl={`/api/service-agreement/pdf?invoiceId=${invoice.id}`}
+              downloadUrl={`/api/service-agreement/pdf?invoiceId=${invoice.id}&download=1`}
+              label="Agreement"
+              modalTitle={`Service Agreement · ${invoice.client.companyName || invoice.client.name}`}
+            />
             {invoice.client.email && can(user, "invoices.update") ? <EmailInvoiceButton id={invoice.id} /> : null}
             {can(user, "payments.create") && invoice.status !== "CANCELLED" ? (
               <Link href={`/dashboard/payments/new?invoiceId=${invoice.id}&clientId=${invoice.clientId}`} className="inline-flex h-10 items-center rounded-lg border border-border bg-white px-4 text-sm font-medium">

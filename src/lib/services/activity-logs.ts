@@ -22,28 +22,24 @@ export async function listActivityLogs(
         }
       : {}),
   };
-  try {
-    const [items, total] = await Promise.all([
-      prisma.activityLog.findMany({
-        where,
-        skip: query.skip,
-        take: query.pageSize,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          action: true,
-          entityType: true,
-          entityId: true,
-          metadata: true,
-          ipAddress: true,
-          createdAt: true,
-          user: { select: { id: true, name: true } },
-        },
-      }),
-      prisma.activityLog.count({ where }),
-    ]);
-    return { items, total };
-  } catch {
-    return { items: [], total: 0 };
-  }
+  const [items, total] = await Promise.all([
+    prisma.activityLog.findMany({
+      where,
+      skip: query.skip,
+      take: query.pageSize,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        metadata: true,
+        ipAddress: true,
+        createdAt: true,
+        user: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.activityLog.count({ where }),
+  ]);
+  return { items, total };
 }
