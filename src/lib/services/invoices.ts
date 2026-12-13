@@ -8,7 +8,7 @@ import { emptyToNull } from "@/lib/utils";
 import { asDate } from "@/lib/values";
 import type { InvoiceInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { InvoiceStatus, Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma, InvoiceStatus } from "@/lib/db/types";
 
 const INVOICE_STATUSES: InvoiceStatus[] = ["DRAFT", "SENT", "PARTIALLY_PAID", "PAID", "OVERDUE", "CANCELLED"];
 const EDITABLE = new Set<InvoiceStatus>(["DRAFT", "SENT"]);

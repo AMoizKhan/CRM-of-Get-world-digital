@@ -9,7 +9,7 @@ import { emptyToNull } from "@/lib/utils";
 import { asDate } from "@/lib/values";
 import type { PaymentInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { PaymentStatus, Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma, PaymentStatus } from "@/lib/db/types";
 import { businessToday, syncInvoiceFromPayments } from "./invoices";
 
 const PAYMENT_STATUSES: PaymentStatus[] = ["PENDING", "COMPLETED", "FAILED", "REFUNDED"];
@@ -55,11 +55,19 @@ async function lockPayment(tx: Prisma.TransactionClient, paymentId: string) {
 
 function idempotencyConflict(error: unknown) {
   if (!error || typeof error !== "object" || !("code" in error)) return false;
-  if (String(error.code) !== "P2002") return false;
-  const meta = "meta" in error && error.meta && typeof error.meta === "object" ? error.meta : null;
-  const target = meta && "target" in meta ? meta.target : null;
-  const text = Array.isArray(target) ? target.join(" ") : String(target ?? "");
-  return text.toLowerCase().includes("idempotency");
+  const code = String(error.code);
+  if (code !== "23505" && code !== "P2002") return false;
+  const err = error as { constraint?: unknown; detail?: unknown; message?: unknown; meta?: { target?: unknown } };
+  const target = err.meta?.target;
+  const text = [
+    Array.isArray(target) ? target.join(" ") : String(target ?? ""),
+    String(err.constraint ?? ""),
+    String(err.detail ?? ""),
+    String(err.message ?? ""),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return text.includes("idempotency");
 }
 
 type Party = {

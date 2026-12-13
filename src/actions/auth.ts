@@ -150,14 +150,14 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult>
     }
 
     const passwordHash = await hashPassword(parsed.data.password);
-    await prisma.$transaction([
-      prisma.user.update({
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
         where: { id: record.userId },
         data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
-      }),
-      prisma.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-      prisma.userSession.deleteMany({ where: { userId: record.userId } }),
-    ]);
+      });
+      await tx.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: new Date() } });
+      await tx.userSession.deleteMany({ where: { userId: record.userId } });
+    });
     await logActivity({ userId: record.userId, action: "user.password_reset", entityType: "User", entityId: record.userId });
     return { ok: true, message: "Password updated. You can sign in now." };
   } catch (error) {

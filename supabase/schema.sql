@@ -1,3 +1,4 @@
+﻿-- 20261207094844_init
 -- CreateEnum
 CREATE TYPE "UserStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'SUSPENDED');
 
@@ -869,3 +870,9 @@ ALTER TABLE "Notification" ADD CONSTRAINT "Notification_userId_fkey" FOREIGN KEY
 
 -- AddForeignKey
 ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+
+-- 20261213113000_user_allowed_modules
+-- AlterTable
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "allowedModules" JSONB;
+

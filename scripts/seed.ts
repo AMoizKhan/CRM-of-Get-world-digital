@@ -1,40 +1,46 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../generated/prisma/client";
+import { Pool } from "pg";
+import { createPgDbClient } from "../src/lib/db/engine";
 import { hashPassword } from "../src/lib/auth/password";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "../src/lib/permissions/catalog";
 
 function buildSeedPoolConfig(connectionString: string | undefined) {
   const raw = connectionString?.trim() || "";
-  if (!raw.includes(".supabase.")) return { connectionString: raw };
+  if (!raw) throw new Error("DATABASE_URL is not set.");
+  if (!raw.includes(".supabase.") && !raw.includes(".pooler.")) {
+    return { connectionString: raw };
+  }
   try {
     const url = new URL(raw);
     url.searchParams.delete("sslmode");
     return { connectionString: url.toString(), ssl: { rejectUnauthorized: false } };
   } catch {
-    return { connectionString: raw, ssl: { rejectUnauthorized: false } };
+    return {
+      connectionString: raw.replace(/([?&])sslmode=[^&]*&?/i, "$1").replace(/[?&]$/, ""),
+      ssl: { rejectUnauthorized: false },
+    };
   }
 }
 
-const adapter = new PrismaPg(buildSeedPoolConfig(process.env.DATABASE_URL));
-const prisma = new PrismaClient({ adapter });
+const pool = new Pool(buildSeedPoolConfig(process.env.DATABASE_URL));
+const db = createPgDbClient(pool);
 
 async function main() {
   const email = process.env.SEED_ADMIN_EMAIL?.toLowerCase();
   const password = process.env.SEED_ADMIN_PASSWORD;
   const name = process.env.SEED_ADMIN_NAME || "GetWorld Owner";
-  if (!email || !password || password.length < 12) {
-    throw new Error("Set SEED_ADMIN_EMAIL and a SEED_ADMIN_PASSWORD of at least 12 characters.");
+  if (!email || !password || password.length < 4) {
+    throw new Error("Set SEED_ADMIN_EMAIL and a SEED_ADMIN_PASSWORD of at least 4 characters.");
   }
   if (process.env.NODE_ENV === "production" && process.env.SEED_DEMO === "true") {
     throw new Error("Refusing to load demo data when NODE_ENV is production.");
   }
 
-  for (const [key, description, module] of PERMISSIONS) {
-    await prisma.permission.upsert({
+  for (const [key, description, moduleName] of PERMISSIONS) {
+    await db.permission.upsert({
       where: { key },
-      update: { description, module },
-      create: { key, description, module },
+      update: { description, module: moduleName },
+      create: { key, description, module: moduleName },
     });
   }
 
@@ -45,20 +51,20 @@ async function main() {
   ] as const;
 
   for (const [roleName, description, isSystem] of roleNames) {
-    const role = await prisma.role.upsert({
+    const role = await db.role.upsert({
       where: { name: roleName },
       update: { description, isSystem },
       create: { name: roleName, description, isSystem },
     });
     const keys = ROLE_PERMISSIONS[roleName];
-    const permissions = await prisma.permission.findMany({ where: { key: { in: [...keys] } } });
-    await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
-    await prisma.rolePermission.createMany({
-      data: permissions.map((permission) => ({ roleId: role.id, permissionId: permission.id })),
+    const permissions = await db.permission.findMany({ where: { key: { in: [...keys] } } });
+    await db.rolePermission.deleteMany({ where: { roleId: role.id } });
+    await db.rolePermission.createMany({
+      data: permissions.map((permission: { id: string }) => ({ roleId: role.id, permissionId: permission.id })),
     });
   }
 
-  await prisma.companySetting.upsert({
+  await db.companySetting.upsert({
     where: { id: "default" },
     update: {},
     create: {
@@ -75,9 +81,9 @@ async function main() {
     },
   });
 
-  const superRole = await prisma.role.findUniqueOrThrow({ where: { name: "SUPER_ADMIN" } });
+  const superRole = await db.role.findUniqueOrThrow({ where: { name: "SUPER_ADMIN" } });
   const passwordHash = await hashPassword(password);
-  const owner = await prisma.user.upsert({
+  const owner = await db.user.upsert({
     where: { email },
     update: { name, roleId: superRole.id, status: "ACTIVE", deletedAt: null },
     create: {
@@ -100,10 +106,10 @@ async function main() {
 
 async function seedDemo(ownerId: string) {
   const demoPassword = await hashPassword(process.env.SEED_DEMO_PASSWORD || "Demo-Team-Only-2026!");
-  const adminRole = await prisma.role.findUniqueOrThrow({ where: { name: "ADMIN" } });
-  const memberRole = await prisma.role.findUniqueOrThrow({ where: { name: "TEAM_MEMBER" } });
+  const adminRole = await db.role.findUniqueOrThrow({ where: { name: "ADMIN" } });
+  const memberRole = await db.role.findUniqueOrThrow({ where: { name: "TEAM_MEMBER" } });
 
-  const admin = await prisma.user.upsert({
+  const admin = await db.user.upsert({
     where: { email: "admin@getworld.digital" },
     update: {},
     create: {
@@ -116,7 +122,7 @@ async function seedDemo(ownerId: string) {
       status: "ACTIVE",
     },
   });
-  const member = await prisma.user.upsert({
+  const member = await db.user.upsert({
     where: { email: "member@getworld.digital" },
     update: {},
     create: {
@@ -130,7 +136,7 @@ async function seedDemo(ownerId: string) {
     },
   });
 
-  const client = await prisma.client.upsert({
+  const client = await db.client.upsert({
     where: { id: "seed-client-northstar" },
     update: {},
     create: {
@@ -148,7 +154,7 @@ async function seedDemo(ownerId: string) {
     },
   });
 
-  const project = await prisma.project.upsert({
+  const project = await db.project.upsert({
     where: { code: "GW-1001" },
     update: {},
     create: {
@@ -166,13 +172,13 @@ async function seedDemo(ownerId: string) {
     },
   });
 
-  await prisma.projectMember.upsert({
+  await db.projectMember.upsert({
     where: { projectId_userId: { projectId: project.id, userId: member.id } },
     update: {},
     create: { projectId: project.id, userId: member.id, projectRole: "Developer" },
   });
 
-  await prisma.task.upsert({
+  await db.task.upsert({
     where: { id: "seed-task-catalog" },
     update: {},
     create: {
@@ -188,7 +194,7 @@ async function seedDemo(ownerId: string) {
     },
   });
 
-  await prisma.lead.upsert({
+  await db.lead.upsert({
     where: { id: "seed-lead-harbor" },
     update: {},
     create: {
@@ -206,7 +212,6 @@ async function seedDemo(ownerId: string) {
   });
 
   console.log("Demo users: admin@getworld.digital and member@getworld.digital");
-  console.log("Demo password comes from SEED_DEMO_PASSWORD or Demo-Team-Only-2026!");
 }
 
 main()
@@ -215,5 +220,5 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await db.$disconnect();
   });

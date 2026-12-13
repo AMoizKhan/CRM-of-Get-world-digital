@@ -7,6 +7,7 @@ import {
   isSheetConfigured,
   isSheetKey,
   pullSheetFromGoogle,
+  pushAllSupabaseToGoogleSheet,
   resolveSyncConflict,
 } from "@/lib/google-sheets";
 
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   }
 
   let body: {
-    action?: "pull" | "resolve_conflict";
+    action?: "pull" | "push" | "resolve_conflict";
     sheet?: string;
     conflictId?: string;
     resolution?: "crm_wins" | "sheet_wins" | "dismissed";
@@ -48,11 +49,15 @@ export async function POST(request: Request) {
     if (!isSheetKey(body.sheet)) {
       return NextResponse.json({ ok: false, error: "Invalid spreadsheet key." }, { status: 400 });
     }
-    if (!hasSheetPermission(user, body.sheet, "read")) {
+    const permAction = body.action === "push" ? "update" : "read";
+    if (!hasSheetPermission(user, body.sheet, permAction)) {
       return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
     }
     try {
-      const result = await pullSheetFromGoogle(body.sheet);
+      const result =
+        body.action === "push"
+          ? await pushAllSupabaseToGoogleSheet(body.sheet)
+          : await pullSheetFromGoogle(body.sheet);
       return NextResponse.json({ ok: true, result });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Sync failed.";
@@ -71,7 +76,10 @@ export async function POST(request: Request) {
       continue;
     }
     try {
-      const res = await pullSheetFromGoogle(key);
+      const res =
+        body.action === "push"
+          ? await pushAllSupabaseToGoogleSheet(key)
+          : await pullSheetFromGoogle(key);
       results.push({ ok: true, ...res });
     } catch (error) {
       results.push({

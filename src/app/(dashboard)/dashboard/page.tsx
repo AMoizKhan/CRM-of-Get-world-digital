@@ -109,6 +109,7 @@ export default async function DashboardPage({
               <Link
                 key={item.value}
                 href={`/dashboard?range=${item.value}`}
+                prefetch={false}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   range === item.value
                     ? "bg-primary text-white shadow-sm"
@@ -256,6 +257,7 @@ export default async function DashboardPage({
               <h2 className="text-sm font-semibold text-slate-900">Recent activity</h2>
               <Link
                 href="/dashboard/activity-logs"
+                prefetch={false}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
               >
                 View all
@@ -300,6 +302,7 @@ function StatCard({
   return (
     <Link
       href={href}
+      prefetch={false}
       className={`group block rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_20px_-10px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:shadow-md ${style.card}`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -333,6 +336,7 @@ function Section({
         <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
         <Link
           href={viewAllHref}
+          prefetch={false}
           className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
         >
           View all
@@ -343,7 +347,7 @@ function Section({
       <ul className="divide-y divide-border/80">
         {rows.map((row) => (
           <li key={row.href} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-            <Link href={row.href} className="truncate font-medium text-slate-800 transition hover:text-primary">
+            <Link href={row.href} prefetch={false} className="truncate font-medium text-slate-800 transition hover:text-primary">
               {row.title}
             </Link>
             {row.status ? (

@@ -8,7 +8,7 @@ import { asDate } from "@/lib/values";
 import { emptyToNull } from "@/lib/utils";
 import type { TaskInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { Prisma, TaskStatus } from "../../../generated/prisma/client";
+import type { Db as Prisma, TaskStatus } from "@/lib/db/types";
 
 const taskForAccess = {
   project: {

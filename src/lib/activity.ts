@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/db";
-import type { Prisma } from "../../generated/prisma/client";
+import type { Db } from "@/lib/db/types";
 
 async function requestMeta() {
   try {
@@ -21,7 +21,7 @@ export async function logActivity(input: {
   action: string;
   entityType: string;
   entityId?: string | null;
-  metadata?: Prisma.InputJsonValue;
+  metadata?: Db.InputJsonValue;
 }) {
   const meta = await requestMeta();
   await prisma.activityLog.create({
@@ -105,10 +105,16 @@ export function diagnoseServerError(error: unknown): { code: string; message: st
       message: "Cannot reach the database server. Verify DATABASE_URL uses the Supabase IPv4 Pooler URL in Vercel.",
     };
   }
-  if (code === "P2021" || code === "P2022" || /does not exist in the current database|relation .* does not exist/i.test(combined)) {
+  if (
+    code === "42P01" ||
+    code === "42703" ||
+    code === "P2021" ||
+    code === "P2022" ||
+    /does not exist in the current database|relation .* does not exist|column .* does not exist/i.test(combined)
+  ) {
     return {
       code: "DB_SCHEMA_OUT_OF_DATE",
-      message: "Database tables or columns are missing. Run Prisma migrations against the production database.",
+      message: "Database tables or columns are missing. Apply the SQL schema to your Supabase database.",
     };
   }
   if (/Invalid URL/i.test(combined)) {

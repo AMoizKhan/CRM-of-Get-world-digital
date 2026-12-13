@@ -1,15 +1,18 @@
 import Link from "next/link";
+import { GoogleSheetsSyncPanel } from "@/components/forms/google-sheets-sync-panel";
 import { CompanySettingsForm, NotificationPreferencesForm, PasswordSettingsForm } from "@/components/forms/settings-forms";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireUser } from "@/lib/auth/session";
 import { can, canAny } from "@/lib/permissions/access";
+import { getSyncStatusSnapshot } from "@/lib/google-sheets";
 import { getCompanyProfile, getOwnPreferences } from "@/lib/services/settings";
 import { one } from "@/lib/utils";
 
 const sections = [
   { key: "company", label: "Company" },
   { key: "invoice", label: "Invoice defaults" },
+  { key: "sync", label: "Google Sheets Sync" },
   { key: "notifications", label: "Notifications" },
   { key: "security", label: "Security" },
 ] as const;
@@ -34,7 +37,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       />
       <div className="mb-4 flex flex-wrap gap-2">
         {sections.map((item) => {
-          if (item.key === "company" || item.key === "invoice") {
+          if (item.key === "company" || item.key === "invoice" || item.key === "sync") {
             if (!can(user, "settings.manage")) return null;
           }
           return (
@@ -83,12 +86,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             }}
           />
         ) : null}
+        {section === "sync" && can(user, "settings.manage") ? (
+          <GoogleSheetsSyncPanel initialStatus={getSyncStatusSnapshot(true)} />
+        ) : null}
         {section === "notifications" && prefs ? (
           <NotificationPreferencesForm timezone={prefs.timezone} prefs={(prefs.notificationPrefs as Record<string, boolean>) || {}} />
         ) : null}
         {section === "security" ? <PasswordSettingsForm /> : null}
-        {(section === "company" || section === "invoice") && !can(user, "settings.manage") ? (
-          <p className="text-sm text-muted">You need settings.manage to edit company settings.</p>
+        {(section === "company" || section === "invoice" || section === "sync") && !can(user, "settings.manage") ? (
+          <p className="text-sm text-muted">You need settings.manage to manage company settings and integrations.</p>
         ) : null}
       </section>
     </div>

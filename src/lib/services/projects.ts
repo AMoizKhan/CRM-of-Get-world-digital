@@ -8,7 +8,7 @@ import { emptyToNull } from "@/lib/utils";
 import { asDate, decimalOrNull } from "@/lib/values";
 import type { MilestoneInput, ProjectCommentInput, ProjectInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { Prisma, Priority, ProjectStatus } from "../../../generated/prisma/client";
+import type { Db as Prisma, Priority, ProjectStatus } from "@/lib/db/types";
 
 function canListProjects(user: CurrentUser) {
   return can(user, "projects.read") || can(user, "projects.read.assigned");

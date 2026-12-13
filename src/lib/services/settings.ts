@@ -12,8 +12,7 @@ import type { z } from "zod";
 
 type CompanyInput = z.infer<typeof companySchema>;
 import type { CurrentUser } from "@/types/auth";
-import type { NotificationType } from "../../../generated/prisma/client";
-import type { Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma, NotificationType } from "@/lib/db/types";
 
 export async function getCompanyProfile(user: CurrentUser) {
   if (!can(user, "settings.manage")) throw new Error("You do not have permission to do that.");

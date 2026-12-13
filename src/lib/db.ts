@@ -1,17 +1,19 @@
 import "server-only";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient, type Prisma } from "../../generated/prisma/client";
+import { Pool } from "pg";
+import { createPgDbClient } from "./db/engine";
+import type { DbClient } from "./db/types";
 
-const globalForPrisma = globalThis as unknown as {
-  prisma?: PrismaClient;
-  prismaUrl?: string;
+const globalForDb = globalThis as unknown as {
+  dbPool?: Pool;
+  dbClient?: DbClient;
+  dbUrl?: string;
 };
 
 function isLocalhostUrl(url: string) {
   return /@(127\.0\.0\.1|localhost)(:|\/)/i.test(url);
 }
 
-function getDatabaseUrl() {
+export function getDatabaseUrl() {
   const explicit = process.env.DATABASE_URL?.trim();
   const vercelPostgres =
     process.env.POSTGRES_PRISMA_URL?.trim() ||
@@ -44,11 +46,11 @@ function stripSslMode(connectionString: string) {
   }
 }
 
-function buildPoolConfig(connectionString: string) {
+export function buildPoolConfig(connectionString: string) {
   const base = {
-    max: process.env.VERCEL ? 1 : 10,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 10_000,
+    max: process.env.VERCEL ? 5 : 10,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 15_000,
   };
   const needsRelaxedSsl =
     connectionString.includes(".supabase.") || connectionString.includes(".pooler.");
@@ -62,26 +64,30 @@ function buildPoolConfig(connectionString: string) {
   };
 }
 
-function getPrismaClient() {
+function getDbClient(): DbClient {
   const url = getDatabaseUrl();
-  if (globalForPrisma.prisma && globalForPrisma.prismaUrl === url) {
-    return globalForPrisma.prisma;
+  if (globalForDb.dbClient && globalForDb.dbUrl === url) {
+    return globalForDb.dbClient;
   }
-  const client = new PrismaClient({
-    adapter: new PrismaPg(buildPoolConfig(url)),
-    transactionOptions: { maxWait: 10_000, timeout: 15_000 },
-  });
-  globalForPrisma.prisma = client;
-  globalForPrisma.prismaUrl = url;
+  const pool = new Pool(buildPoolConfig(url));
+  const client = createPgDbClient(pool);
+  globalForDb.dbPool = pool;
+  globalForDb.dbClient = client;
+  globalForDb.dbUrl = url;
   return client;
 }
 
-export const prisma = getPrismaClient();
+export const db: DbClient = new Proxy({} as DbClient, {
+  get(_target, prop) {
+    const client = getDbClient();
+    const value = Reflect.get(client, prop);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});
+export const prisma = db;
 
-type Db = PrismaClient | Prisma.TransactionClient;
-
-export async function nextSequence(db: Db, key: string, prefix: string) {
-  const row = await db.numberSequence.upsert({
+export async function nextSequence(client: DbClient, key: string, prefix: string) {
+  const row = await client.numberSequence.upsert({
     where: { key },
     create: { key, value: 1 },
     update: { value: { increment: 1 } },

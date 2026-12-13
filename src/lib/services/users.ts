@@ -8,7 +8,7 @@ import { emptyToNull } from "@/lib/utils";
 import { asDate } from "@/lib/values";
 import type { UserInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import { Prisma, type UserStatus } from "../../../generated/prisma/client";
+import { DbJson, type Db as Prisma, type JsonNullValue, type UserStatus } from "@/lib/db/types";
 
 const profileSelect = {
   id: true,
@@ -175,8 +175,8 @@ function sanitizeAllowedModules(
   actor: CurrentUser,
   targetRoleName: string,
   modules?: string[],
-): Prisma.InputJsonValue | typeof Prisma.JsonNull | undefined {
-  if (targetRoleName === "SUPER_ADMIN") return Prisma.JsonNull;
+): Prisma.InputJsonValue | JsonNullValue | undefined {
+  if (targetRoleName === "SUPER_ADMIN") return DbJson.JsonNull;
   if (modules === undefined) return undefined;
   const restricted = new Set(PERMISSION_MODULES.filter((m) => m.superAdminOnly).map((m) => m.key));
   const cleaned = [...new Set(modules)].filter((key) => {

@@ -6,7 +6,7 @@ import { emptyToNull } from "@/lib/utils";
 import { asDate, decimalOrNull } from "@/lib/values";
 import type { LeadInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { LeadStatus, LeadSource, Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma, LeadSource, LeadStatus } from "@/lib/db/types";
 
 function whereFor(query: { q?: string; status?: string }): Prisma.LeadWhereInput {
   return {

@@ -22,6 +22,11 @@ import {
   writeBackRowMetadata,
 } from "./repository";
 import {
+  applySheetRecordToSupabase,
+  isSupabaseDbConfigured,
+  loadSupabaseRecordsForSheetPush,
+} from "./supabase-bridge";
+import {
   computeRecordFingerprint,
   getMirrorRecord,
   getSyncStore,
@@ -447,11 +452,11 @@ function normalizeInboundRecord(
 
 export async function processSheetWebhookEvent(
   payload: InboundWebhookPayload,
-  options: { retry?: RetryOptions } = {},
+  options: { retry?: RetryOptions; persistToDb?: boolean } = {},
 ): Promise<InboundWebhookResult> {
   let sheetKey: SheetKey | null = null;
   if (payload.spreadsheetId) {
-    sheetKey = resolveSheetKeyBySpreadsheetId(payload.spreadsheetId);
+    sheetKey = resolveSheetKeyBySpreadsheetId(payload.spreadsheetId, payload.tabName);
   }
   if (!sheetKey && payload.sheetKey && isSheetKey(payload.sheetKey)) {
     const configuredId = getSpreadsheetId(payload.sheetKey);
@@ -565,18 +570,63 @@ export async function processSheetWebhookEvent(
 
       const nextVersion = existing ? Math.max(existing.version, record.version) + 1 : record.version;
       const now = new Date().toISOString();
-      const syncedRecord: SheetRecord = {
+      const candidateRecord: SheetRecord = {
         ...record,
         version: nextVersion,
-        updatedAt: payload.editedAt || now,
+        updatedAt: payload.editedAt || record.updatedAt || now,
         syncSource: "GOOGLE_SHEETS",
         lastSyncedAt: now,
       };
 
+      const shouldPersist = options.persistToDb ?? isSupabaseDbConfigured();
+      let canonicalId = candidateRecord.id;
+      let idChangedByDedupe = false;
+
+      if (shouldPersist) {
+        const dbOutcome = await applySheetRecordToSupabase(sheetKey, candidateRecord);
+        if (dbOutcome.action === "conflict") {
+          conflicts += 1;
+          const sheetMap: Record<string, string> = {};
+          for (const col of SHEET_DEFINITIONS[sheetKey].columns) {
+            sheetMap[col] = String(candidateRecord[col] ?? "");
+          }
+          recordSyncConflict({
+            sheetKey,
+            recordId: dbOutcome.recordId,
+            direction: "sheet_to_crm",
+            crmVersion: existing?.version ?? candidateRecord.version,
+            sheetVersion: record.version,
+            crmUpdatedAt: dbOutcome.crmUpdatedAt || now,
+            sheetUpdatedAt: candidateRecord.updatedAt,
+            crmData: dbOutcome.crmData || {},
+            sheetData: sheetMap,
+          });
+          recordSyncEvent({
+            sheetKey,
+            direction: "sheet_to_crm",
+            action: "conflict",
+            recordId: dbOutcome.recordId,
+            status: "conflict",
+            attempts: 1,
+            message: `Skipped overwriting newer Supabase record ${dbOutcome.recordId} (${dbOutcome.crmUpdatedAt}) with older sheet edit (${candidateRecord.updatedAt}).`,
+          });
+          continue;
+        }
+        if (dbOutcome.recordId && dbOutcome.recordId !== canonicalId) {
+          canonicalId = dbOutcome.recordId;
+          idChangedByDedupe = true;
+        }
+      }
+
+      const syncedRecord: SheetRecord = {
+        ...candidateRecord,
+        id: canonicalId,
+      };
+
       updateMirrorRecord(sheetKey, syncedRecord);
 
-      // Write back generated unique ID / normalized metadata to the sheet when a new row was created manually in Sheets.
-      if (generatedId && item.rowNumber && isSheetConfigured(sheetKey)) {
+      // Write back generated or deduplicated canonical ID / metadata to the sheet row.
+      if ((generatedId || idChangedByDedupe) && item.rowNumber && isSheetConfigured(sheetKey)) {
         rememberCrmPush(sheetKey, syncedRecord.id, syncedRecord);
         await writeBackRowMetadata(sheetKey, item.rowNumber, syncedRecord, options.retry);
         assignedIds.push({ rowNumber: item.rowNumber, id: syncedRecord.id });
@@ -623,31 +673,120 @@ export async function processSheetWebhookEvent(
 
 export async function pullSheetFromGoogle(
   sheetKey: SheetKey,
-  options: { retry?: RetryOptions } = {},
-): Promise<{ sheetKey: SheetKey; recordCount: number; attempts: number }> {
+  options: { retry?: RetryOptions; persistToDb?: boolean } = {},
+): Promise<{
+  sheetKey: SheetKey;
+  recordCount: number;
+  created: number;
+  updated: number;
+  softDeleted: number;
+  conflicts: number;
+  skipped: number;
+  attempts: number;
+}> {
   const init = await ensureSheetInitialized(sheetKey, options.retry);
   const { records, attempts } = await readAllSheetRecords(sheetKey, {
-    includeDeleted: false,
+    includeDeleted: true,
     retry: options.retry,
   });
 
+  const shouldPersist = options.persistToDb ?? isSupabaseDbConfigured();
+  let created = 0;
+  let updated = 0;
+  let softDeleted = 0;
+  let conflicts = 0;
+  let skipped = 0;
+
+  if (shouldPersist) {
+    for (const record of records) {
+      const outcome = await applySheetRecordToSupabase(sheetKey, record);
+      if (outcome.action === "created") created += 1;
+      else if (outcome.action === "updated") updated += 1;
+      else if (outcome.action === "soft_deleted") softDeleted += 1;
+      else if (outcome.action === "skipped") skipped += 1;
+      else if (outcome.action === "conflict") {
+        conflicts += 1;
+        const sheetMap: Record<string, string> = {};
+        for (const col of SHEET_DEFINITIONS[sheetKey].columns) {
+          sheetMap[col] = String(record[col] ?? "");
+        }
+        recordSyncConflict({
+          sheetKey,
+          recordId: outcome.recordId,
+          direction: "pull",
+          crmVersion: record.version,
+          sheetVersion: record.version,
+          crmUpdatedAt: outcome.crmUpdatedAt || new Date().toISOString(),
+          sheetUpdatedAt: record.updatedAt,
+          crmData: outcome.crmData || {},
+          sheetData: sheetMap,
+        });
+      }
+    }
+  }
+
+  const activeCount = records.filter((r) => !r.deletedAt).length;
   recordSyncEvent({
     sheetKey,
     direction: "pull",
     action: "pull_all",
-    status: "ok",
+    status: conflicts > 0 ? "conflict" : "ok",
     attempts: init.attempts + attempts,
-    message: `Pulled ${records.length} active record(s) from ${SHEET_DEFINITIONS[sheetKey].label}.`,
+    message: `Pulled ${activeCount} active record(s) from ${SHEET_DEFINITIONS[sheetKey].label} (created: ${created}, updated: ${updated}, soft-deleted: ${softDeleted}, conflicts: ${conflicts}).`,
   });
 
   safeRevalidate(SHEET_DEFINITIONS[sheetKey].revalidatePaths);
-  return { sheetKey, recordCount: records.length, attempts: init.attempts + attempts };
+  return {
+    sheetKey,
+    recordCount: activeCount,
+    created,
+    updated,
+    softDeleted,
+    conflicts,
+    skipped,
+    attempts: init.attempts + attempts,
+  };
+}
+
+export async function pushAllSupabaseToGoogleSheet(
+  sheetKey: SheetKey,
+  options: { retry?: RetryOptions } = {},
+): Promise<{ sheetKey: SheetKey; pushed: number; failed: number; errors: string[] }> {
+  if (!isSheetConfigured(sheetKey)) {
+    throw new Error(`${SHEET_DEFINITIONS[sheetKey].label} is not configured.`);
+  }
+  await ensureSheetInitialized(sheetKey, options.retry);
+  const rows = await loadSupabaseRecordsForSheetPush(sheetKey);
+  let pushed = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  for (const row of rows) {
+    const res = await pushRecordToGoogleSheet(sheetKey, row.id, row.data, { retry: options.retry });
+    if (res.synced) {
+      pushed += 1;
+    } else {
+      failed += 1;
+      if (res.error) errors.push(`${row.id}: ${res.error}`);
+    }
+  }
+
+  recordSyncEvent({
+    sheetKey,
+    direction: "crm_to_sheet",
+    action: "push_all",
+    status: failed > 0 ? "error" : "ok",
+    attempts: 1,
+    message: `Pushed ${pushed} Supabase record(s) to ${SHEET_DEFINITIONS[sheetKey].label}${failed ? ` (${failed} failed)` : ""}.`,
+  });
+
+  return { sheetKey, pushed, failed, errors };
 }
 
 export async function resolveSyncConflict(
   conflictId: string,
   resolution: "crm_wins" | "sheet_wins" | "dismissed",
-  options: { retry?: RetryOptions } = {},
+  options: { retry?: RetryOptions; persistToDb?: boolean } = {},
 ) {
   const store = getSyncStore();
   const conflict = store.conflicts.find((c) => c.id === conflictId);
@@ -673,6 +812,10 @@ export async function resolveSyncConflict(
       syncSource: "GOOGLE_SHEETS",
       lastSyncedAt: now,
     };
+    const shouldPersist = options.persistToDb ?? isSupabaseDbConfigured();
+    if (shouldPersist) {
+      await applySheetRecordToSupabase(conflict.sheetKey, record, { forceOverwrite: true });
+    }
     updateMirrorRecord(conflict.sheetKey, record);
     safeRevalidate(SHEET_DEFINITIONS[conflict.sheetKey].revalidatePaths);
   }

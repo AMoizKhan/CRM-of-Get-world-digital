@@ -4,7 +4,7 @@ import { logActivity } from "@/lib/activity";
 import { can, canAny } from "@/lib/permissions/access";
 import { projectWhere, taskWhere, ticketWhere } from "@/lib/scope";
 import type { CurrentUser } from "@/types/auth";
-import type { DocumentCategory, Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma, DocumentCategory } from "@/lib/db/types";
 
 function scopedDocumentWhere(user: CurrentUser): Prisma.DocumentWhereInput {
   if (can(user, "projects.read") || can(user, "clients.read")) {

@@ -209,20 +209,18 @@ export function UserForm({
             {selectableModules.map((mod) => {
               const checked = selectedModules.has(mod.key);
               return (
-                <label
+                <button
                   key={mod.key}
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  onClick={() => toggleModule(mod.key)}
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition ${
                     checked
                       ? "border-primary/60 bg-primary-soft/55 shadow-sm"
                       : "border-border bg-white hover:border-slate-300 hover:bg-slate-50/60"
                   }`}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleModule(mod.key)}
-                    className="sr-only"
-                  />
                   <span
                     className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
                       checked
@@ -236,7 +234,7 @@ export function UserForm({
                     <p className="text-sm font-semibold text-slate-900">{mod.label}</p>
                     <p className="mt-0.5 text-xs text-muted">{mod.description}</p>
                   </div>
-                </label>
+                </button>
               );
             })}
           </div>

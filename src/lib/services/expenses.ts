@@ -8,7 +8,7 @@ import { emptyToNull } from "@/lib/utils";
 import { asDate } from "@/lib/values";
 import type { ExpenseInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { ExpenseCategory, Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma, ExpenseCategory } from "@/lib/db/types";
 
 const CATEGORIES: ExpenseCategory[] = ["SOFTWARE", "HOSTING", "MARKETING", "SALARIES", "OFFICE", "HARDWARE", "OTHER"];
 

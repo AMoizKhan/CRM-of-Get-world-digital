@@ -195,7 +195,7 @@ export function isSheetKey(value: string): value is SheetKey {
 
 export function getSpreadsheetId(key: SheetKey): string | null {
   const def = SHEET_DEFINITIONS[key];
-  const raw = process.env[def.envIdVar]?.trim();
+  const raw = process.env[def.envIdVar]?.trim() || process.env.GOOGLE_SPREADSHEET_ID?.trim();
   return raw || null;
 }
 
@@ -205,11 +205,20 @@ export function getSheetTabName(key: SheetKey): string {
   return raw || def.defaultTab;
 }
 
-export function resolveSheetKeyBySpreadsheetId(spreadsheetId: string): SheetKey | null {
+export function resolveSheetKeyBySpreadsheetId(spreadsheetId: string, tabName?: string): SheetKey | null {
   const target = spreadsheetId.trim();
   if (!target) return null;
-  for (const key of SHEET_KEYS) {
-    if (getSpreadsheetId(key) === target) return key;
+  const matches = SHEET_KEYS.filter((key) => getSpreadsheetId(key) === target);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1 && tabName?.trim()) {
+    const normalizedTab = tabName.trim().toLowerCase();
+    const byTab = matches.find(
+      (key) =>
+        getSheetTabName(key).toLowerCase() === normalizedTab ||
+        SHEET_DEFINITIONS[key].defaultTab.toLowerCase() === normalizedTab ||
+        key === normalizedTab,
+    );
+    if (byTab) return byTab;
   }
   return null;
 }

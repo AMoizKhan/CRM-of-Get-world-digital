@@ -1,9 +1,9 @@
 import "server-only";
-import type { Prisma } from "../../generated/prisma/client";
+import type { Db } from "@/lib/db/types";
 import { can } from "@/lib/permissions/access";
 import type { CurrentUser } from "@/types/auth";
 
-export function projectWhere(user: CurrentUser, extra: Prisma.ProjectWhereInput = {}): Prisma.ProjectWhereInput {
+export function projectWhere(user: CurrentUser, extra: Db.ProjectWhereInput = {}): Db.ProjectWhereInput {
   if (can(user, "projects.read")) return extra;
   if (can(user, "projects.read.assigned")) {
     return {
@@ -16,8 +16,8 @@ export function projectWhere(user: CurrentUser, extra: Prisma.ProjectWhereInput 
   return { AND: [extra, { id: "__none__" }] };
 }
 
-export function taskWhere(user: CurrentUser, extra: Prisma.TaskWhereInput = {}): Prisma.TaskWhereInput {
-  const base: Prisma.TaskWhereInput = { deletedAt: null, ...extra };
+export function taskWhere(user: CurrentUser, extra: Db.TaskWhereInput = {}): Db.TaskWhereInput {
+  const base: Db.TaskWhereInput = { deletedAt: null, ...extra };
   if (can(user, "tasks.read")) return base;
   if (can(user, "tasks.read.assigned")) {
     return {
@@ -35,8 +35,8 @@ export function taskWhere(user: CurrentUser, extra: Prisma.TaskWhereInput = {}):
   return { AND: [base, { id: "__none__" }] };
 }
 
-export function ticketWhere(user: CurrentUser, extra: Prisma.TicketWhereInput = {}): Prisma.TicketWhereInput {
-  const base: Prisma.TicketWhereInput = { deletedAt: null, ...extra };
+export function ticketWhere(user: CurrentUser, extra: Db.TicketWhereInput = {}): Db.TicketWhereInput {
+  const base: Db.TicketWhereInput = { deletedAt: null, ...extra };
   if (can(user, "tickets.read")) return base;
   if (can(user, "tickets.read.assigned")) {
     return {

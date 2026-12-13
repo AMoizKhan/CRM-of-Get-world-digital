@@ -1,12 +1,14 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { PrismaClient } from "../../generated/prisma/client";
+import { buildPoolConfig, getDatabaseUrl } from "./db";
+import { createPgDbClient } from "./db/engine";
 import { createInvoice } from "./services/invoices";
 import { createPayment } from "./services/payments";
 import type { CurrentUser } from "@/types/auth";
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+const pool = new Pool(buildPoolConfig(getDatabaseUrl()));
+const prisma = createPgDbClient(pool);
 
 describe("payment recording", () => {
   const created: string[] = [];

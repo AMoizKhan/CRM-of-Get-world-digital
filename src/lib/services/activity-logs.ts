@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { can } from "@/lib/permissions/access";
 import type { CurrentUser } from "@/types/auth";
-import type { Prisma } from "../../../generated/prisma/client";
+import type { Db as Prisma } from "@/lib/db/types";
 
 export async function listActivityLogs(
   user: CurrentUser,

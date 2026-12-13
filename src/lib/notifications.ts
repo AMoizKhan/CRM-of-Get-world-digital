@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import type { NotificationType } from "../../generated/prisma/client";
+import type { NotificationType } from "@/lib/db/types";
 
 type Prefs = Partial<Record<NotificationType, boolean>>;
 
@@ -47,7 +47,15 @@ export async function notifyUser(input: {
   });
 }
 
+const DEADLINE_SYNC_COOLDOWN_MS = 10 * 60 * 1000;
+const lastDeadlineSync = new Map<string, number>();
+
 export async function syncDeadlineNotifications(userId: string) {
+  const now = Date.now();
+  const lastRun = lastDeadlineSync.get(userId) ?? 0;
+  if (now - lastRun < DEADLINE_SYNC_COOLDOWN_MS) return;
+  lastDeadlineSync.set(userId, now);
+
   const today = new Date();
   const horizon = new Date(today);
   horizon.setDate(horizon.getDate() + 3);

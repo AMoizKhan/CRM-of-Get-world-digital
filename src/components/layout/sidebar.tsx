@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, LogOut, Menu, Search, Settings, X } from "lucide-react";
+import { Bell, Loader2, LogOut, Menu, Search, Settings, X } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { canAny } from "@/lib/permissions/access";
 import type { CurrentUser } from "@/types/auth";
@@ -65,8 +65,10 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [navIntent, setNavIntent] = useState<{ href: string; from: string } | null>(null);
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const navigatingTo = navIntent && navIntent.from === pathname ? navIntent.href : null;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -93,7 +95,7 @@ export function AppShell({
   const sidebar = (
     <div className="sidebar-surface flex h-full flex-col text-slate-200">
       <div className="flex h-16 items-center border-b border-white/[0.08] px-4">
-        <Link href="/dashboard" onClick={() => setOpen(false)} className="block w-full">
+        <Link href="/dashboard" prefetch={false} onClick={() => setOpen(false)} className="block w-full">
           <BrandMark variant="dark" subtitle="Digital CRM" />
         </Link>
       </div>
@@ -107,23 +109,34 @@ export function AppShell({
             <div className="space-y-1">
               {group.items.map((item) => {
                 const active = isActive(pathname, item.href);
+                const pending = navigatingTo === item.href && !active;
                 const Icon = item.icon;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setOpen(false)}
+                    prefetch={false}
+                    onClick={() => {
+                      setOpen(false);
+                      if (!active) setNavIntent({ href: item.href, from: pathname });
+                    }}
                     className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13.5px] font-medium transition-all ${
                       active
                         ? "nav-active"
-                        : "text-slate-300/85 hover:bg-white/[0.06] hover:text-white"
+                        : pending
+                          ? "bg-white/[0.1] text-white"
+                          : "text-slate-300/85 hover:bg-white/[0.06] hover:text-white"
                     }`}
                   >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 transition-colors ${
-                        active ? "text-white" : "text-slate-400 group-hover:text-sky-400"
-                      }`}
-                    />
+                    {pending ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-400" />
+                    ) : (
+                      <Icon
+                        className={`h-4 w-4 shrink-0 transition-colors ${
+                          active ? "text-white" : "text-slate-400 group-hover:text-sky-400"
+                        }`}
+                      />
+                    )}
                     <span className="truncate">{item.label}</span>
                     {item.href === "/dashboard/notifications" && unreadCount > 0 ? (
                       <span
@@ -228,6 +241,7 @@ export function AppShell({
             {canNotifications ? (
               <Link
                 href="/dashboard/notifications"
+                prefetch={false}
                 aria-label="Notifications"
                 className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-slate-500 transition hover:border-border hover:bg-slate-50 hover:text-primary"
               >
@@ -240,6 +254,7 @@ export function AppShell({
             {canSettings ? (
               <Link
                 href="/dashboard/settings"
+                prefetch={false}
                 aria-label="Settings"
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-transparent text-slate-500 transition hover:border-border hover:bg-slate-50 hover:text-primary"
               >

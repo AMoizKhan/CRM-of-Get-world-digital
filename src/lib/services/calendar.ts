@@ -7,7 +7,7 @@ import { asDateTime } from "@/lib/values";
 import { emptyToNull } from "@/lib/utils";
 import type { EventInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { CalendarEventType } from "../../../generated/prisma/client";
+import type { CalendarEventType } from "@/lib/db/types";
 
 export type CalendarItem = {
   id: string;

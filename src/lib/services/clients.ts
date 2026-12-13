@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions/access";
 import { emptyToNull } from "@/lib/utils";
 import type { ClientInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { ClientStatus, Prisma } from "../../../generated/prisma/client";
+import type { ClientStatus, Db as Prisma } from "@/lib/db/types";
 
 function whereFor(query: { q?: string; status?: string }): Prisma.ClientWhereInput {
   return {

@@ -29,7 +29,7 @@ export async function GET() {
         : activeUsers === 0
           ? { hint: "Database is empty. Seed the initial admin user." }
           : !allowedModulesReady
-            ? { hint: "Run Prisma migrations so User.allowedModules exists on this database." }
+            ? { hint: "Apply supabase/schema.sql so User.allowedModules exists on this Supabase database." }
             : {}),
     });
   } catch (error) {

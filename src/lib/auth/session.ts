@@ -109,7 +109,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     });
   } catch (error) {
     const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
-    if (code !== "P2022") throw error;
+    if (code !== "42703" && code !== "P2022") throw error;
     session = await prisma.userSession.findUnique({
       where: { tokenHash },
       select: {

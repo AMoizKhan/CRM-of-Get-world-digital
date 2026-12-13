@@ -8,7 +8,7 @@ import { asDate } from "@/lib/values";
 import { emptyToNull } from "@/lib/utils";
 import type { TicketInput } from "@/lib/validation/schemas";
 import type { CurrentUser } from "@/types/auth";
-import type { Prisma, TicketStatus } from "../../../generated/prisma/client";
+import type { Db as Prisma, TicketStatus } from "@/lib/db/types";
 
 const ticketForAccess = {
   project: {

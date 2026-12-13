@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
+import { syncClientToSheet } from "@/lib/google-sheets";
 import { archiveLead, convertLeadToClient, createLead, updateLead } from "@/lib/services/leads";
 import { validationFailure } from "@/lib/validation/common";
 import { leadSchema } from "@/lib/validation/schemas";
@@ -40,6 +41,7 @@ export async function convertLeadAction(id: string): Promise<ActionResult> {
     const auth = await authorize("leads.convert");
     if (!auth.ok) return auth;
     const client = await convertLeadToClient(auth.user, id);
+    await syncClientToSheet(client);
     revalidatePath("/dashboard/leads");
     revalidatePath(`/dashboard/leads/${id}`);
     revalidatePath("/dashboard/clients");
