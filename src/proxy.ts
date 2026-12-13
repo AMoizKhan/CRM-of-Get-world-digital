@@ -17,6 +17,7 @@ export function proxy(request: NextRequest) {
   const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (
+    pathname === "/api/health" ||
     pathname.startsWith("/api/branding") ||
     pathname.startsWith("/api/cron") ||
     pathname === "/api/integrations/google-sheets/webhook"

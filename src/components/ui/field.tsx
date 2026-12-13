@@ -15,7 +15,7 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cn(
-        "h-10 w-full rounded-xl border border-border bg-white px-3.5 text-sm text-foreground placeholder:text-slate-400",
+        "h-10 w-full rounded-xl border border-border bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400",
         props.className,
       )}
     />
@@ -27,7 +27,7 @@ export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
     <textarea
       {...props}
       className={cn(
-        "min-h-28 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-slate-400",
+        "min-h-28 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400",
         props.className,
       )}
     />
@@ -38,7 +38,7 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={cn("h-10 w-full rounded-xl border border-border bg-white px-3.5 text-sm text-foreground", props.className)}
+      className={cn("h-10 w-full rounded-xl border border-border bg-white px-3.5 text-sm text-slate-900", props.className)}
     />
   );
 }

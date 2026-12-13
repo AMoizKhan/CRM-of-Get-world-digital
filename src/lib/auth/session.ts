@@ -56,18 +56,83 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  const session = await prisma.userSession.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: {
-      user: {
-        include: {
-          role: {
-            include: { permissions: { include: { permission: { select: { key: true } } } } },
+  const tokenHash = hashToken(token);
+  const roleInclude = {
+    select: {
+      name: true,
+      permissions: { include: { permission: { select: { key: true } } } },
+    },
+  };
+
+  let session: {
+    id: string;
+    expiresAt: Date;
+    user: {
+      id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      designation: string | null;
+      department: string | null;
+      status: string;
+      roleId: string;
+      timezone: string;
+      deletedAt: Date | null;
+      allowedModules?: unknown;
+      role: { name: string; permissions: { permission: { key: string } }[] };
+    };
+  } | null;
+
+  try {
+    session = await prisma.userSession.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        expiresAt: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            designation: true,
+            department: true,
+            status: true,
+            roleId: true,
+            timezone: true,
+            deletedAt: true,
+            allowedModules: true,
+            role: roleInclude,
           },
         },
       },
-    },
-  });
+    });
+  } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
+    if (code !== "P2022") throw error;
+    session = await prisma.userSession.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        expiresAt: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            designation: true,
+            department: true,
+            status: true,
+            roleId: true,
+            timezone: true,
+            deletedAt: true,
+            role: roleInclude,
+          },
+        },
+      },
+    });
+  }
 
   if (!session || session.expiresAt.getTime() <= Date.now()) {
     if (session) await prisma.userSession.delete({ where: { id: session.id } }).catch(() => undefined);

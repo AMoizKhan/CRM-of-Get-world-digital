@@ -7,27 +7,59 @@ const globalForPrisma = globalThis as unknown as {
   prismaUrl?: string;
 };
 
+function isLocalhostUrl(url: string) {
+  return /@(127\.0\.0\.1|localhost)(:|\/)/i.test(url);
+}
+
 function getDatabaseUrl() {
-  const url =
-    process.env.DATABASE_URL?.trim() ||
+  const explicit = process.env.DATABASE_URL?.trim();
+  const vercelPostgres =
     process.env.POSTGRES_PRISMA_URL?.trim() ||
-    process.env.POSTGRES_URL?.trim();
+    process.env.POSTGRES_URL?.trim() ||
+    process.env.POSTGRES_URL_NON_POOLING?.trim();
+
+  if (process.env.VERCEL && vercelPostgres) {
+    const staleLocal = !explicit || isLocalhostUrl(explicit);
+    const staleNeonWithSupabase =
+      Boolean(explicit && /neon\.tech/i.test(explicit)) && vercelPostgres.includes(".supabase.");
+    if (staleLocal || staleNeonWithSupabase) {
+      return vercelPostgres;
+    }
+  }
+
+  const url = explicit || vercelPostgres;
   if (!url) throw new Error("DATABASE_URL is not set.");
   return url;
 }
 
+function stripSslMode(connectionString: string) {
+  try {
+    const parsed = new URL(connectionString);
+    parsed.searchParams.delete("sslmode");
+    return parsed.toString();
+  } catch {
+    return connectionString
+      .replace(/([?&])sslmode=[^&]*&?/i, "$1")
+      .replace(/[?&]$/, "");
+  }
+}
+
 function buildPoolConfig(connectionString: string) {
   const base = {
-    max: process.env.VERCEL ? 3 : 10,
+    max: process.env.VERCEL ? 1 : 10,
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 10_000,
   };
-  if (!connectionString.includes(".supabase.")) {
+  const needsRelaxedSsl =
+    connectionString.includes(".supabase.") || connectionString.includes(".pooler.");
+  if (!needsRelaxedSsl) {
     return { connectionString, ...base };
   }
-  const parsed = new URL(connectionString);
-  parsed.searchParams.delete("sslmode");
-  return { connectionString: parsed.toString(), ssl: { rejectUnauthorized: false }, ...base };
+  return {
+    connectionString: stripSslMode(connectionString),
+    ssl: { rejectUnauthorized: false },
+    ...base,
+  };
 }
 
 function getPrismaClient() {
@@ -39,10 +71,8 @@ function getPrismaClient() {
     adapter: new PrismaPg(buildPoolConfig(url)),
     transactionOptions: { maxWait: 10_000, timeout: 15_000 },
   });
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.prisma = client;
-    globalForPrisma.prismaUrl = url;
-  }
+  globalForPrisma.prisma = client;
+  globalForPrisma.prismaUrl = url;
   return client;
 }
 

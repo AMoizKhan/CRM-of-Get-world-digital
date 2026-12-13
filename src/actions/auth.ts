@@ -24,7 +24,18 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
     const limited = await assertLoginAllowed(email, ip);
     if (limited) return { ok: false, error: limited };
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        passwordHash: true,
+        status: true,
+        deletedAt: true,
+        lockedUntil: true,
+        failedLoginAttempts: true,
+      },
+    });
     const generic = "Email or password is incorrect.";
     if (!user || user.deletedAt || user.status !== "ACTIVE") {
       await recordLoginAttempt(email, ip);
@@ -53,7 +64,9 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
       data: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
     });
     await createSession(user.id);
-    await logActivity({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id });
+    await logActivity({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id }).catch(
+      () => undefined,
+    );
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }
@@ -80,7 +93,18 @@ export async function forgotPasswordAction(input: unknown): Promise<ActionResult
     if (limited) return { ok: false, error: limited };
     await recordLoginAttempt(`reset:${email}`, clientIp(headerStore));
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        passwordHash: true,
+        status: true,
+        deletedAt: true,
+        lockedUntil: true,
+        failedLoginAttempts: true,
+      },
+    });
     if (user && !user.deletedAt && user.status === "ACTIVE") {
       const token = newToken();
       await prisma.passwordResetToken.updateMany({

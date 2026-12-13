@@ -7,6 +7,7 @@ export { toast };
 export function AppToaster() {
   return (
     <Sonner
+      theme="light"
       position="top-right"
       closeButton
       duration={5000}
