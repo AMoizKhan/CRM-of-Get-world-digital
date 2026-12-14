@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { archiveDocumentAction } from "@/actions/documents";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
@@ -57,10 +59,17 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 {doc.client?.name || doc.project?.name || doc.task?.title || doc.ticket?.number || "—"}
               </td>
               <td className="px-4 py-3">{formatDate(doc.createdAt)}</td>
-              <td className="px-4 py-3 text-right">
-                <Link href={`/dashboard/documents/${doc.id}`} className="text-primary">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
+                <Link href={`/dashboard/documents/${doc.id}`} className="mr-3 text-primary">
                   View
                 </Link>
+                {can(user, "documents.delete") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete document "${doc.originalName}"?`}
+                    action={archiveDocumentAction.bind(null, doc.id)}
+                  />
+                ) : null}
               </td>
             </tr>
           ))}

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { archiveTicketAction } from "@/actions/tickets";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -69,14 +71,21 @@ export default async function TicketsPage({
                 <StatusBadge status={ticket.status} />
               </td>
               <td className="px-4 py-3">{formatDate(ticket.dueDate)}</td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/tickets/${ticket.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "tickets.update") ? (
-                  <Link href={`/dashboard/tickets/${ticket.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/tickets/${ticket.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "tickets.delete") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete ticket ${ticket.number} ("${ticket.subject}")?`}
+                    action={archiveTicketAction.bind(null, ticket.id)}
+                  />
                 ) : null}
               </td>
             </tr>

@@ -13,6 +13,17 @@ export interface EmailAccountStatus {
   userMasked: string | null;
 }
 
+export interface SmtpVerificationResult {
+  ok: boolean;
+  host: string | null;
+  port: number;
+  from: string;
+  userMasked: string | null;
+  latencyMs: number;
+  message: string;
+  error?: string;
+}
+
 export interface MailAttachment {
   filename: string;
   content: Uint8Array | Buffer;
@@ -20,6 +31,16 @@ export interface MailAttachment {
   contentType?: string;
   contentDisposition?: "inline" | "attachment";
 }
+
+export type SendMailResult =
+  | {
+      sent: true;
+      messageId: string;
+      response?: string;
+      accepted?: string[];
+      rejected?: string[];
+    }
+  | { sent: false; reason: string };
 
 function maskEmail(value: string | undefined): string | null {
   const trimmed = value?.trim();
@@ -30,18 +51,91 @@ function maskEmail(value: string | undefined): string | null {
   return `${prefix}***@${domain}`;
 }
 
-export function getEmailAccountStatus(): EmailAccountStatus {
-  const host = process.env.SMTP_HOST?.trim() || null;
-  const port = Number(process.env.SMTP_PORT || 587);
+function resolveSmtpConfig() {
+  const host = process.env.SMTP_HOST?.trim() || "";
+  const rawPort = Number(process.env.SMTP_PORT || 587);
+  const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 587;
+  const user = process.env.SMTP_USER?.trim() || "";
+  const pass = (process.env.SMTP_PASSWORD || "").replace(/\\\$/g, "$");
   const from = process.env.SMTP_FROM?.trim() || "GetWorld Digital <info@getworlddigital.com>";
-  const user = process.env.SMTP_USER?.trim();
+  return { host, port, user, pass, from };
+}
+
+function createSmtpTransporter() {
+  const cfg = resolveSmtpConfig();
+  if (!cfg.host) return null;
   return {
-    configured: Boolean(host),
-    host,
-    port: Number.isFinite(port) ? port : 587,
-    from,
-    userMasked: maskEmail(user),
+    cfg,
+    transporter: nodemailer.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.port === 465,
+      auth: cfg.user ? { user: cfg.user, pass: cfg.pass } : undefined,
+      connectionTimeout: 12_000,
+      greetingTimeout: 12_000,
+      socketTimeout: 20_000,
+    }),
   };
+}
+
+export function getEmailAccountStatus(): EmailAccountStatus {
+  const cfg = resolveSmtpConfig();
+  return {
+    configured: Boolean(cfg.host),
+    host: cfg.host || null,
+    port: cfg.port,
+    from: cfg.from,
+    userMasked: maskEmail(cfg.user || undefined),
+  };
+}
+
+export async function verifySmtpConnection(): Promise<SmtpVerificationResult> {
+  const status = getEmailAccountStatus();
+  const startedAt = Date.now();
+  const created = createSmtpTransporter();
+  if (!created) {
+    return {
+      ok: false,
+      host: null,
+      port: status.port,
+      from: status.from,
+      userMasked: status.userMasked,
+      latencyMs: Date.now() - startedAt,
+      message: "SMTP host is not configured.",
+      error: "Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM in server environment variables.",
+    };
+  }
+
+  try {
+    await created.transporter.verify();
+    created.transporter.close();
+    const latencyMs = Date.now() - startedAt;
+    return {
+      ok: true,
+      host: status.host,
+      port: status.port,
+      from: status.from,
+      userMasked: status.userMasked,
+      latencyMs,
+      message: `Connected to ${status.host}:${status.port} (${latencyMs}ms).`,
+    };
+  } catch (err) {
+    created.transporter.close();
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const sanitized = created.cfg.pass
+      ? rawMsg.split(created.cfg.pass).join("[REDACTED]")
+      : rawMsg;
+    return {
+      ok: false,
+      host: status.host,
+      port: status.port,
+      from: status.from,
+      userMasked: status.userMasked,
+      latencyMs: Date.now() - startedAt,
+      message: "SMTP authentication or connection failed.",
+      error: sanitized,
+    };
+  }
 }
 
 let cachedLogoBuffer: Buffer | null | undefined;
@@ -74,24 +168,15 @@ export async function sendMail(input: {
   headers?: Record<string, string>;
   attachment?: { filename: string; content: Uint8Array };
   attachments?: MailAttachment[];
-}): Promise<{ sent: true; messageId: string } | { sent: false; reason: string }> {
-  if (!process.env.SMTP_HOST?.trim()) {
+}): Promise<SendMailResult> {
+  const created = createSmtpTransporter();
+  if (!created) {
     return {
       sent: false as const,
-      reason: "Authorized email account is not configured. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM in environment variables.",
+      reason:
+        "Authorized email account is not configured. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM in environment variables.",
     };
   }
-
-  const port = Number(process.env.SMTP_PORT || 587);
-  const smtpPassword = (process.env.SMTP_PASSWORD || "").replace(/\\\$/g, "$");
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST.trim(),
-    port,
-    secure: port === 465,
-    auth: process.env.SMTP_USER
-      ? { user: process.env.SMTP_USER.trim(), pass: smtpPassword }
-      : undefined,
-  });
 
   const combinedAttachments = [
     ...(input.attachments || []).map((att) => ({
@@ -106,16 +191,43 @@ export async function sendMail(input: {
       : []),
   ];
 
-  const info = await transporter.sendMail({
-    from: process.env.SMTP_FROM?.trim() || "GetWorld Digital <info@getworlddigital.com>",
-    to: input.to,
-    subject: input.subject,
-    text: input.text,
-    html: input.html,
-    replyTo: input.replyTo,
-    headers: input.headers,
-    attachments: combinedAttachments.length > 0 ? combinedAttachments : undefined,
-  });
+  try {
+    const info = await created.transporter.sendMail({
+      from: created.cfg.from,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+      replyTo: input.replyTo,
+      headers: input.headers,
+      attachments: combinedAttachments.length > 0 ? combinedAttachments : undefined,
+    });
 
-  return { sent: true as const, messageId: String(info.messageId || "") };
+    const accepted = Array.isArray(info.accepted) ? info.accepted.map(String) : [];
+    const rejected = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
+    const response = typeof info.response === "string" ? info.response : undefined;
+
+    if (rejected.length > 0 && accepted.length === 0) {
+      return {
+        sent: false as const,
+        reason: `SMTP server rejected recipient (${rejected.join(", ")}). ${response || ""}`.trim(),
+      };
+    }
+
+    return {
+      sent: true as const,
+      messageId: String(info.messageId || ""),
+      response,
+      accepted,
+      rejected,
+    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const sanitized = created.cfg.pass
+      ? rawMsg.split(created.cfg.pass).join("[REDACTED]")
+      : rawMsg;
+    return { sent: false as const, reason: sanitized };
+  } finally {
+    created.transporter.close();
+  }
 }

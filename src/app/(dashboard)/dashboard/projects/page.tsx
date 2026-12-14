@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { archiveProjectAction } from "@/actions/projects";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -70,14 +72,21 @@ export default async function ProjectsPage({
               <td className="px-4 py-3">
                 <StatusBadge status={project.status} />
               </td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/projects/${project.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "projects.update") ? (
-                  <Link href={`/dashboard/projects/${project.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/projects/${project.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "projects.delete") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete project "${project.name}"? It will be archived and removed from active projects.`}
+                    action={archiveProjectAction.bind(null, project.id)}
+                  />
                 ) : null}
               </td>
             </tr>

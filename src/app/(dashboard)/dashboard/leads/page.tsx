@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { archiveLeadAction } from "@/actions/leads";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -71,14 +73,21 @@ export default async function LeadsPage({
               <td className="px-4 py-3">
                 <StatusBadge status={lead.status} />
               </td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/leads/${lead.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "leads.update") ? (
-                  <Link href={`/dashboard/leads/${lead.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/leads/${lead.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "leads.delete") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete lead "${lead.name}"? This removes the lead from active lists and Google Sheets.`}
+                    action={archiveLeadAction.bind(null, lead.id)}
+                  />
                 ) : null}
               </td>
             </tr>

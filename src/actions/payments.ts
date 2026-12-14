@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { safeError } from "@/lib/activity";
 import { authorize } from "@/lib/auth/session";
-import { syncPaymentToSheet } from "@/lib/google-sheets";
-import { createPayment, updatePayment } from "@/lib/services/payments";
+import { pushSoftDeleteToGoogleSheet, syncPaymentToSheet } from "@/lib/google-sheets";
+import { createPayment, deletePayment, updatePayment } from "@/lib/services/payments";
 import { validationFailure } from "@/lib/validation/common";
 import { paymentSchema } from "@/lib/validation/schemas";
 import type { ActionResult } from "@/types/auth";
@@ -24,6 +24,23 @@ export async function savePaymentAction(id: string | null, input: unknown): Prom
     if (payment.invoiceId) revalidatePath(`/dashboard/invoices/${payment.invoiceId}`);
     revalidatePath(`/dashboard/clients/${payment.clientId}`);
     return { ok: true, id: payment.id, message: id ? "Payment updated." : "Payment recorded." };
+  } catch (error) {
+    return { ok: false, error: safeError(error) };
+  }
+}
+
+export async function deletePaymentAction(id: string): Promise<ActionResult> {
+  try {
+    const auth = await authorize("payments.update");
+    if (!auth.ok) return auth;
+    const deleted = await deletePayment(auth.user, id);
+    await pushSoftDeleteToGoogleSheet("finance", `pay_${deleted.id}`);
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/payments");
+    revalidatePath("/dashboard/invoices");
+    if (deleted.invoiceId) revalidatePath(`/dashboard/invoices/${deleted.invoiceId}`);
+    revalidatePath(`/dashboard/clients/${deleted.clientId}`);
+    return { ok: true, message: "Payment deleted." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }

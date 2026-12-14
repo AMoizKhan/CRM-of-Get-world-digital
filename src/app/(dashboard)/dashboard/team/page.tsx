@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { deleteUserAction } from "@/actions/users";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
@@ -43,14 +45,21 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
               <td className="px-4 py-3 whitespace-nowrap">{member.phone || "—"}</td>
               <td className="px-4 py-3">{member.role.name.replaceAll("_", " ")}</td>
               <td className="px-4 py-3">{member.department || "—"}</td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/team/${member.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "team.update") ? (
-                  <Link href={`/dashboard/team/${member.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/team/${member.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "users.delete") && member.id !== user.id ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete team member "${member.name}"? Their account will be deactivated and removed from active lists.`}
+                    action={deleteUserAction.bind(null, member.id)}
+                  />
                 ) : null}
               </td>
             </tr>

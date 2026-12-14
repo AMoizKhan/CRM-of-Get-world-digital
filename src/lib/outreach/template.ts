@@ -54,6 +54,30 @@ Warm regards,
 {{sender_name}}
 {{company_brand}}`;
 
+export const DEFAULT_FOLLOWUP_2_SUBJECT = "Quick ideas to help {{company_name}} grow faster";
+export const DEFAULT_FOLLOWUP_2_BODY = `Hi {{client_name}},
+
+I wanted to circle back briefly in case my previous note got buried in your inbox.
+
+Teams like {{company_name}} often work with {{company_brand}} to modernize their website, improve conversion rates, and scale digital campaigns without adding internal overhead.
+
+Would you like me to share 2–3 specific recommendations tailored to {{company_name}}?
+
+Best regards,
+{{sender_name}}
+{{company_brand}}`;
+
+export const DEFAULT_FOLLOWUP_3_SUBJECT = "Should I close the loop for {{company_name}}?";
+export const DEFAULT_FOLLOWUP_3_BODY = `Hi {{client_name}},
+
+I haven't heard back, so I'll assume digital growth initiatives aren't a top priority for {{company_name}} right now — and I'll close the loop after this note so I don't clutter your inbox.
+
+If anything changes down the road, simply reply to this email anytime and we'll be glad to help.
+
+Wishing you and {{company_name}} continued success,
+{{sender_name}}
+{{company_brand}}`;
+
 export interface OutreachTemplateContext {
   clientName: string;
   companyName?: string | null;

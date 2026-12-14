@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { archiveExpenseAction } from "@/actions/expenses";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -104,14 +106,21 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
               <td className="px-4 py-3">
                 <StatusBadge status={expense.archivedAt ? "ARCHIVED" : "ACTIVE"} />
               </td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/expenses/${expense.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "expenses.update") && !expense.archivedAt ? (
-                  <Link href={`/dashboard/expenses/${expense.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/expenses/${expense.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "expenses.delete") && !expense.archivedAt ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete expense "${expense.title}"?`}
+                    action={archiveExpenseAction.bind(null, expense.id)}
+                  />
                 ) : null}
               </td>
             </tr>

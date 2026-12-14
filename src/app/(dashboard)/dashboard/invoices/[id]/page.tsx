@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cancelInvoiceAction } from "@/actions/invoices";
+import { cancelInvoiceAction, deleteInvoiceAction } from "@/actions/invoices";
 import { EmailInvoiceButton } from "@/app/(dashboard)/dashboard/invoices/email-invoice-button";
 import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
@@ -57,6 +57,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             ) : null}
             {invoice.status !== "CANCELLED" && can(user, "invoices.update") ? (
               <ConfirmButton label="Cancel invoice" confirm="Cancel this invoice? It stays on file and cannot receive new payments." action={cancelInvoiceAction.bind(null, invoice.id)} />
+            ) : null}
+            {can(user, "invoices.update") ? (
+              <ConfirmButton
+                label="Delete"
+                confirm={`Permanently delete invoice ${invoice.number}? Any linked payments will remain on file unlinked.`}
+                action={deleteInvoiceAction.bind(null, invoice.id)}
+                redirectTo="/dashboard/invoices"
+              />
             ) : null}
           </div>
         }

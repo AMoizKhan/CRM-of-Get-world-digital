@@ -329,6 +329,28 @@ export async function cancelInvoice(user: CurrentUser, id: string) {
   return invoice;
 }
 
+export async function deleteInvoice(user: CurrentUser, id: string) {
+  assertCan(user, "invoices.update");
+  const existing = await prisma.invoice.findUnique({
+    where: { id },
+    select: { id: true, number: true, clientId: true },
+  });
+  if (!existing) throw new Error("Invoice not found.");
+  await prisma.$transaction(async (tx) => {
+    await tx.payment.updateMany({ where: { invoiceId: id }, data: { invoiceId: null } });
+    await tx.invoiceItem.deleteMany({ where: { invoiceId: id } });
+    await tx.invoice.delete({ where: { id } });
+  });
+  await logActivity({
+    userId: user.id,
+    action: "invoice.deleted",
+    entityType: "Invoice",
+    entityId: id,
+    metadata: { number: existing.number },
+  });
+  return existing;
+}
+
 export async function invoicesForExport(user: CurrentUser) {
   assertCan(user, "invoices.read");
   return prisma.invoice.findMany({

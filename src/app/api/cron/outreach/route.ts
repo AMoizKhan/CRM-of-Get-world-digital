@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { runDailyOutreachBatch, runFollowUpOutreachBatch } from "@/lib/services/outreach";
+import { runAutomatedOutreachTick } from "@/lib/services/outreach";
+
+export const maxDuration = 60;
 
 async function handleCron(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
@@ -8,17 +10,20 @@ async function handleCron(request: Request) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  const [daily, followup] = await Promise.all([
-    runDailyOutreachBatch({ ignoreEnabledFlag: false }),
-    runFollowUpOutreachBatch({ ignoreEnabledFlag: false }),
-  ]);
+  const { searchParams } = new URL(request.url);
+  const force = searchParams.get("force") === "1";
 
-  return NextResponse.json({
-    ok: true,
-    ranAt: new Date().toISOString(),
-    daily,
-    followup,
-  });
+  try {
+    const result = await runAutomatedOutreachTick({ force });
+    return NextResponse.json({
+      ok: true,
+      ranAt: new Date().toISOString(),
+      ...result,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Automated outreach cron failed.";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request) {

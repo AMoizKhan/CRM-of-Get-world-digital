@@ -442,6 +442,37 @@ export async function updatePayment(user: CurrentUser, id: string, input: Paymen
   return payment;
 }
 
+export async function deletePayment(user: CurrentUser, id: string) {
+  assertCan(user, "payments.update");
+  const company = await prisma.companySetting.findUnique({ where: { id: "default" }, select: { timezone: true } });
+  const today = businessToday(company?.timezone);
+
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockPayment(tx, id);
+    const existing = await tx.payment.findUnique({
+      where: { id },
+      select: { id: true, reference: true, clientId: true, invoiceId: true },
+    });
+    if (!existing) throw new Error("Payment not found.");
+    if (existing.invoiceId) await lockInvoice(tx, existing.invoiceId);
+    await tx.paymentAudit.deleteMany({ where: { paymentId: id } });
+    await tx.payment.delete({ where: { id } });
+    if (existing.invoiceId) {
+      await syncInvoiceFromPayments(tx, existing.invoiceId, today);
+    }
+    return existing;
+  });
+
+  await logActivity({
+    userId: user.id,
+    action: "payment.deleted",
+    entityType: "Payment",
+    entityId: deleted.id,
+    metadata: { reference: deleted.reference },
+  });
+  return deleted;
+}
+
 export async function paymentsForExport(user: CurrentUser) {
   assertCan(user, "payments.read");
   return prisma.payment.findMany({

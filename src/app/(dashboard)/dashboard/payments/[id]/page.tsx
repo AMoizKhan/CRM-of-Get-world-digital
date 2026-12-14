@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { deletePaymentAction } from "@/actions/payments";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBadge } from "@/components/ui/badge";
@@ -54,9 +56,17 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Payments", href: "/dashboard/payments" }, { label: payment.reference }]}
         action={
           can(user, "payments.update") ? (
-            <Link href={`/dashboard/payments/${payment.id}/edit`} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
-              Edit
-            </Link>
+            <div className="flex items-center gap-4">
+              <Link href={`/dashboard/payments/${payment.id}/edit`} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+                Edit
+              </Link>
+              <ConfirmButton
+                label="Delete"
+                confirm={`Delete payment ${payment.reference}? If linked to an invoice, its balance will be recalculated automatically.`}
+                action={deletePaymentAction.bind(null, payment.id)}
+                redirectTo="/dashboard/payments"
+              />
+            </div>
           ) : null
         }
       />

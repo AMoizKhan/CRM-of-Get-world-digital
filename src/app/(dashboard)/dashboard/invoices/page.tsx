@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { deleteInvoiceAction } from "@/actions/invoices";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -70,14 +72,21 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               <td className="px-4 py-3">
                 <StatusBadge status={invoice.status} />
               </td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/invoices/${invoice.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "invoices.update") && (invoice.status === "DRAFT" || invoice.status === "SENT") ? (
-                  <Link href={`/dashboard/invoices/${invoice.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/invoices/${invoice.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "invoices.update") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Permanently delete invoice ${invoice.number}? Any linked payments will remain on file unlinked.`}
+                    action={deleteInvoiceAction.bind(null, invoice.id)}
+                  />
                 ) : null}
               </td>
             </tr>

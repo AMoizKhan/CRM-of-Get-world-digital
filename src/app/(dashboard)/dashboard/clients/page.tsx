@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { archiveClientAction } from "@/actions/clients";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -71,14 +73,21 @@ export default async function ClientsPage({
                 <StatusBadge status={client.status} />
               </td>
               <td className="px-4 py-3">{formatDate(client.createdAt)}</td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/clients/${client.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "clients.update") ? (
-                  <Link href={`/dashboard/clients/${client.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/clients/${client.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "clients.delete") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete client "${client.name}"? Their history will be archived and removed from active lists.`}
+                    action={archiveClientAction.bind(null, client.id)}
+                  />
                 ) : null}
               </td>
             </tr>

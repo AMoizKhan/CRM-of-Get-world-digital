@@ -45,3 +45,10 @@ export async function markAllNotificationsRead(user: CurrentUser) {
     data: { readAt: new Date() },
   });
 }
+
+export async function deleteNotification(user: CurrentUser, id: string) {
+  if (!can(user, "notifications.read")) throw new Error("You do not have permission to do that.");
+  const row = await prisma.notification.findFirst({ where: { id, userId: user.id }, select: { id: true } });
+  if (!row) throw new Error("Notification not found.");
+  await prisma.notification.delete({ where: { id } });
+}

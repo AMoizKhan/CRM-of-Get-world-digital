@@ -29,8 +29,11 @@ const profileSelect = {
 
 function whereFor(query: { q?: string; status?: string }, teamDirectory: boolean): Prisma.UserWhereInput {
   return {
-    ...(teamDirectory ? { deletedAt: null, status: "ACTIVE" as UserStatus } : {}),
-    ...(!teamDirectory && query.status ? { status: query.status as UserStatus } : {}),
+    ...(teamDirectory
+      ? { deletedAt: null, status: "ACTIVE" as UserStatus }
+      : {
+          ...(query.status ? { status: query.status as UserStatus } : { deletedAt: null }),
+        }),
     ...(query.q
       ? {
           OR: [
@@ -347,6 +350,40 @@ export async function deactivateUser(actor: CurrentUser, id: string) {
   await logActivity({
     userId: actor.id,
     action: "user.deactivated",
+    entityType: "User",
+    entityId: id,
+    metadata: { name: target.name },
+  });
+}
+
+export async function deleteUserAccount(actor: CurrentUser, id: string) {
+  if (!can(actor, "users.delete")) throw new Error("You do not have permission to do that.");
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, status: true, role: { select: { name: true } } },
+  });
+  if (!target) throw new Error("User not found.");
+  const err = canDeactivateUser({
+    actorRole: actor.role,
+    actorId: actor.id,
+    targetRole: target.role.name,
+    targetId: target.id,
+  });
+  if (err) throw new Error(err);
+  if (target.role.name === "SUPER_ADMIN") {
+    const remaining = await prisma.user.count({
+      where: { status: "ACTIVE", deletedAt: null, role: { name: "SUPER_ADMIN" }, NOT: { id } },
+    });
+    if (remaining < 1) throw new Error("The last Super Admin cannot be deleted.");
+  }
+  await prisma.user.update({
+    where: { id },
+    data: { status: "INACTIVE", deletedAt: new Date() },
+  });
+  await prisma.userSession.deleteMany({ where: { userId: id } });
+  await logActivity({
+    userId: actor.id,
+    action: "user.deleted",
     entityType: "User",
     entityId: id,
     metadata: { name: target.name },

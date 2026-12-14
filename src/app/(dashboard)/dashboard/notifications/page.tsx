@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { deleteNotificationAction } from "@/actions/notifications";
 import { MarkAllNotificationsReadButton, MarkNotificationReadButton } from "@/components/forms/notification-actions";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { EmptyState, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireUser } from "@/lib/auth/session";
@@ -50,7 +52,14 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                     </Link>
                   ) : null}
                 </div>
-                {!item.readAt ? <MarkNotificationReadButton id={item.id} /> : null}
+                <div className="flex shrink-0 items-center gap-3">
+                  {!item.readAt ? <MarkNotificationReadButton id={item.id} /> : null}
+                  <ConfirmButton
+                    label="Delete"
+                    confirm="Delete this notification?"
+                    action={deleteNotificationAction.bind(null, item.id)}
+                  />
+                </div>
               </div>
             </li>
           ))}

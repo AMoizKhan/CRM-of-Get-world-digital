@@ -489,7 +489,7 @@ export interface NumberSequenceRow {
 }
 
 export type OutreachCampaignType = "DAILY" | "FOLLOWUP";
-export type OutreachDailyStatus = "PENDING" | "SENT" | "SKIPPED" | "OPTED_OUT";
+export type OutreachDailyStatus = "PENDING" | "SENT" | "SKIPPED" | "OPTED_OUT" | "FAILED";
 export type OutreachFollowUpStatus =
   | "NOT_SCHEDULED"
   | "SCHEDULED"
@@ -497,19 +497,34 @@ export type OutreachFollowUpStatus =
   | "STOPPED_REPLIED"
   | "STOPPED_OPTED_OUT"
   | "SKIPPED";
-export type OutreachLogStatus = "SENT" | "FAILED" | "SKIPPED" | "DRY_RUN";
+export type OutreachDeliveryStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "SMTP_ACCEPTED"
+  | "DELIVERED"
+  | "FAILED"
+  | "REPLIED"
+  | "UNSUBSCRIBED";
+export type OutreachLogStatus = "SMTP_ACCEPTED" | "DELIVERED" | "SENT" | "FAILED" | "SKIPPED" | "DRY_RUN";
 
 export interface OutreachCampaignRow {
   id: string;
   type: OutreachCampaignType;
   name: string;
   enabled: boolean;
+  paused: boolean;
   subjectTemplate: string;
   bodyTemplate: string;
   sendTime: string;
   timezone: string;
   dailyLimit: number;
   followUpDelayDays: number;
+  followUp2DelayDays: number;
+  followUp3DelayDays: number;
+  followUp2Subject: string | null;
+  followUp2Body: string | null;
+  followUp3Subject: string | null;
+  followUp3Body: string | null;
   lastRunAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -528,6 +543,10 @@ export interface OutreachEnrollmentRow {
   repliedAt: Date | null;
   dailyStatus: OutreachDailyStatus;
   dailySentAt: Date | null;
+  deliveryStatus: OutreachDeliveryStatus;
+  followUpStep: number;
+  retryCount: number;
+  lastAttemptAt: Date | null;
   followUpDueAt: Date | null;
   followUpStatus: OutreachFollowUpStatus;
   followUpSentAt: Date | null;
@@ -551,11 +570,13 @@ export interface OutreachLogRow {
   recipientEmail: string;
   recipientName: string;
   campaignType: "DAILY" | "FOLLOWUP" | "TEST";
+  followUpStep: number | null;
   subject: string;
   body: string;
   status: OutreachLogStatus;
   dedupeKey: string | null;
   messageId: string | null;
+  smtpResponse: string | null;
   error: string | null;
   sentAt: Date;
   createdAt: Date;

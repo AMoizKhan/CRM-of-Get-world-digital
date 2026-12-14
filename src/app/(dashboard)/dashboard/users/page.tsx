@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { deleteUserAction } from "@/actions/users";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
@@ -56,14 +58,21 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <StatusBadge status={row.status} />
               </td>
               <td className="px-4 py-3">{formatDate(row.createdAt)}</td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/users/${row.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "users.update") ? (
-                  <Link href={`/dashboard/users/${row.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/users/${row.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "users.delete") && row.id !== user.id ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete user "${row.name}" (${row.email})? They will be logged out immediately and removed from active users.`}
+                    action={deleteUserAction.bind(null, row.id)}
+                  />
                 ) : null}
               </td>
             </tr>

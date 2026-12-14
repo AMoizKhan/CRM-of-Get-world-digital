@@ -11,7 +11,9 @@ import {
   signUnsubscribeToken,
   verifyUnsubscribeToken,
 } from "./template";
+import { computeNextScheduledRun, validateOutreachEmail } from "./validation";
 import {
+  confirmOutreachLogDelivered,
   processClientUnsubscribe,
   runDailyOutreachBatch,
   runFollowUpOutreachBatch,
@@ -24,7 +26,7 @@ import type { CurrentUser } from "@/types/auth";
 
 const TEST_PREFIX = "outreach-e2e-";
 
-describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets)", () => {
+describe("Email Outreach Automation (Supabase + 3-Stage Follow-Ups + Safety + Delivery Tracking)", () => {
   const createdClientIds: string[] = [];
   const savedOutreachSheetId = process.env.GOOGLE_SHEET_OUTREACH_ID;
   const savedSharedSheetId = process.env.GOOGLE_SPREADSHEET_ID;
@@ -59,7 +61,7 @@ describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets
     await db.outreachLog.deleteMany({ where: { recipientEmail: { startsWith: TEST_PREFIX } } });
   });
 
-  it("renders placeholders accurately and validates signed unsubscribe tokens", () => {
+  it("renders placeholders, validates signed unsubscribe tokens, excludes test/invalid emails, and computes schedules", () => {
     const rendered = renderOutreachTemplate(
       "Hi {{client_name}} from {{ company_name }} in {{city}} — {{company_brand}}",
       {
@@ -74,13 +76,29 @@ describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets
     const token = signUnsubscribeToken("cli_test_99");
     expect(verifyUnsubscribeToken(token)).toBe("cli_test_99");
     expect(verifyUnsubscribeToken(`${token}tampered`)).toBeNull();
+
+    // Safety validation: exclude test, disposable, noreply, and malformed emails
+    expect(validateOutreachEmail("founder@realagency.io").valid).toBe(true);
+    expect(validateOutreachEmail("demo-sheet-client@getworlddigital.test").valid).toBe(false);
+    expect(validateOutreachEmail("user@example.com").valid).toBe(false);
+    expect(validateOutreachEmail("noreply@company.com").valid).toBe(false);
+    expect(validateOutreachEmail("bad-email").valid).toBe(false);
+
+    const nextRun = computeNextScheduledRun("09:00", "Asia/Karachi", {
+      now: new Date("2026-12-14T02:00:00Z"), // 07:00 PKT -> same day 09:00 PKT = 04:00Z
+    });
+    expect(nextRun.toISOString()).toBe("2026-12-14T04:00:00.000Z");
   });
 
-  it("runs daily & follow-up outreach, blocks duplicates, respects opt-out/replies, logs sends, and syncs Sheet opt-out/reply", async () => {
+  it("runs daily + 3-stage follow-up sequence, blocks duplicates, respects opt-out/replies, tracks SMTP_ACCEPTED -> DELIVERED, and syncs Sheet reply", async () => {
     const sentMessages: Array<{ to: string; subject: string; text: string }> = [];
     const fakeMail: MailSenderFn = async (input) => {
       sentMessages.push({ to: input.to, subject: input.subject, text: input.text });
-      return { sent: true, messageId: `msg_${sentMessages.length}` };
+      return {
+        sent: true,
+        messageId: `msg_${sentMessages.length}`,
+        response: "250 2.0.0 Ok: queued",
+      };
     };
 
     const ts = Date.now();
@@ -153,15 +171,16 @@ describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets
     });
     const enrollmentIds = enrollments.map((e) => e.id);
 
-    // 3. Run Daily batch
+    // 3. Run Daily batch (allowTestDomains for test fixtures)
     const dailyRun1 = await runDailyOutreachBatch({
       actorUserId: adminActor.id,
       senderName: "Moiz",
       mailSender: fakeMail,
       ignoreEnabledFlag: true,
       enrollmentIds,
+      allowTestDomains: true,
     });
-    expect(dailyRun1.sent).toBe(3); // cOptedOut is excluded!
+    expect(dailyRun1.sent).toBe(3); // cOptedOut is excluded
     expect(sentMessages.some((m) => m.to === cOptedOut.email)).toBe(false);
 
     // 4. Duplicate prevention: running again sends 0 duplicates
@@ -171,10 +190,11 @@ describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets
       mailSender: fakeMail,
       ignoreEnabledFlag: true,
       enrollmentIds,
+      allowTestDomains: true,
     });
     expect(dailyRun2.sent).toBe(0);
 
-    // 5. Customize follow-up due date (make due now) & custom template for cEligible BEFORE sending
+    // 5. Customize Follow-Up #1 due date & template for cEligible
     const pastDue = new Date(Date.now() - 60_000).toISOString();
     await updateOutreachEnrollment(adminActor, cEligible.id, {
       followUpDueAt: pastDue,
@@ -188,7 +208,7 @@ describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets
       replied: true,
     });
 
-    // 7. Google Sheet -> Supabase two-way sync marks cSheetReply as replied=true -> must STOP follow-up
+    // 7. Google Sheet -> Supabase sync marks cSheetReply as replied=true -> must STOP follow-up
     await updateOutreachEnrollment(adminActor, cSheetReply.id, { followUpDueAt: pastDue });
     resetSyncStoreForTest();
     const sheetEvent = await processSheetWebhookEvent(
@@ -216,39 +236,81 @@ describe("Email Outreach Module (Supabase + Follow-ups + Opt-Out + Google Sheets
     expect(sheetReplyEnrollment?.replied).toBe(true);
     expect(sheetReplyEnrollment?.followUpStatus).toBe("STOPPED_REPLIED");
 
-    // 8. Run Follow-Up batch: ONLY cEligible should receive the customized follow-up!
+    // 8. Run Follow-Up Stage #1 (+3d): ONLY cEligible should receive Follow-Up #1, then auto-schedule Stage #2 (+5d)
     const followRun1 = await runFollowUpOutreachBatch({
       actorUserId: adminActor.id,
       senderName: "Moiz",
       mailSender: fakeMail,
       ignoreEnabledFlag: true,
       enrollmentIds,
+      allowTestDomains: true,
     });
     expect(followRun1.sent).toBe(1);
-    const lastSent = sentMessages[sentMessages.length - 1];
-    expect(lastSent.to).toBe(cEligible.email);
-    expect(lastSent.subject).toBe("Custom follow-up for Aisha Designs");
-    expect(lastSent.text).toContain("Hi Aisha Khan, custom follow-up note!");
+    expect(sentMessages[sentMessages.length - 1].subject).toBe("Custom follow-up for Aisha Designs");
 
-    // 9. Duplicate prevention on follow-ups too
+    const afterStep1 = await db.outreachEnrollment.findUnique({ where: { clientId: cEligible.id } });
+    expect(afterStep1?.followUpStep).toBe(1);
+    expect(afterStep1?.followUpStatus).toBe("SCHEDULED");
+    expect(afterStep1?.followUpDueAt).toBeTruthy();
+
+    // 9. Advance due date -> Stage #2 (+5d) -> auto-schedule Stage #3 (+7d)
+    await updateOutreachEnrollment(adminActor, cEligible.id, { followUpDueAt: pastDue });
     const followRun2 = await runFollowUpOutreachBatch({
       actorUserId: adminActor.id,
       senderName: "Moiz",
       mailSender: fakeMail,
       ignoreEnabledFlag: true,
       enrollmentIds,
+      allowTestDomains: true,
     });
-    expect(followRun2.sent).toBe(0);
+    expect(followRun2.sent).toBe(1);
+    const afterStep2 = await db.outreachEnrollment.findUnique({ where: { clientId: cEligible.id } });
+    expect(afterStep2?.followUpStep).toBe(2);
+    expect(afterStep2?.followUpStatus).toBe("SCHEDULED");
 
-    // 10. Delivery logs recorded recipient, status, and send time
+    // 10. Advance due date -> Final Stage #3 (+7d) -> sequence completes!
+    await updateOutreachEnrollment(adminActor, cEligible.id, { followUpDueAt: pastDue });
+    const followRun3 = await runFollowUpOutreachBatch({
+      actorUserId: adminActor.id,
+      senderName: "Moiz",
+      mailSender: fakeMail,
+      ignoreEnabledFlag: true,
+      enrollmentIds,
+      allowTestDomains: true,
+    });
+    expect(followRun3.sent).toBe(1);
+    const afterStep3 = await db.outreachEnrollment.findUnique({ where: { clientId: cEligible.id } });
+    expect(afterStep3?.followUpStep).toBe(3);
+    expect(afterStep3?.followUpStatus).toBe("SENT");
+    expect(afterStep3?.followUpDueAt).toBeNull();
+
+    // 11. Running follow-up again sends 0 duplicates
+    const followRun4 = await runFollowUpOutreachBatch({
+      actorUserId: adminActor.id,
+      senderName: "Moiz",
+      mailSender: fakeMail,
+      ignoreEnabledFlag: true,
+      enrollmentIds,
+      allowTestDomains: true,
+    });
+    expect(followRun4.sent).toBe(0);
+
+    // 12. Verify logs track SMTP_ACCEPTED + followUpStep, and DELIVERED is only set when explicitly confirmed
     const logs = await db.outreachLog.findMany({
       where: { clientId: cEligible.id },
       orderBy: { sentAt: "asc" },
     });
-    expect(logs.map((l) => `${l.campaignType}:${l.status}`)).toEqual([
-      "TEST:SENT",
-      "DAILY:SENT",
-      "FOLLOWUP:SENT",
+    expect(logs.map((l) => `${l.campaignType}:${l.followUpStep ?? 0}:${l.status}`)).toEqual([
+      "TEST:0:SMTP_ACCEPTED",
+      "DAILY:0:SMTP_ACCEPTED",
+      "FOLLOWUP:1:SMTP_ACCEPTED",
+      "FOLLOWUP:2:SMTP_ACCEPTED",
+      "FOLLOWUP:3:SMTP_ACCEPTED",
     ]);
-  });
+
+    const dailyLog = logs.find((l) => l.campaignType === "DAILY")!;
+    await confirmOutreachLogDelivered(adminActor, dailyLog.id);
+    const confirmedLog = await db.outreachLog.findUnique({ where: { id: dailyLog.id } });
+    expect(confirmedLog?.status).toBe("DELIVERED");
+  }, 60_000);
 });

@@ -878,18 +878,25 @@ ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "allowedModules" JSONB;
 
 
 
--- Outreach module tables (Email Outreach: Scheduled Daily & Follow-Up Emails)
+-- Outreach module tables (Email Outreach: Scheduled Daily & 3-Stage Follow-Up Automation)
 CREATE TABLE IF NOT EXISTS "OutreachCampaign" (
   "id" TEXT NOT NULL,
   "type" TEXT NOT NULL,
   "name" TEXT NOT NULL,
   "enabled" BOOLEAN NOT NULL DEFAULT false,
+  "paused" BOOLEAN NOT NULL DEFAULT false,
   "subjectTemplate" TEXT NOT NULL,
   "bodyTemplate" TEXT NOT NULL,
   "sendTime" TEXT NOT NULL DEFAULT '09:00',
   "timezone" TEXT NOT NULL DEFAULT 'Asia/Karachi',
   "dailyLimit" INTEGER NOT NULL DEFAULT 50,
   "followUpDelayDays" INTEGER NOT NULL DEFAULT 3,
+  "followUp2DelayDays" INTEGER NOT NULL DEFAULT 5,
+  "followUp3DelayDays" INTEGER NOT NULL DEFAULT 7,
+  "followUp2Subject" TEXT,
+  "followUp2Body" TEXT,
+  "followUp3Subject" TEXT,
+  "followUp3Body" TEXT,
   "lastRunAt" TIMESTAMP(3),
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -908,6 +915,10 @@ CREATE TABLE IF NOT EXISTS "OutreachEnrollment" (
   "repliedAt" TIMESTAMP(3),
   "dailyStatus" TEXT NOT NULL DEFAULT 'PENDING',
   "dailySentAt" TIMESTAMP(3),
+  "deliveryStatus" TEXT NOT NULL DEFAULT 'PENDING',
+  "followUpStep" INTEGER NOT NULL DEFAULT 0,
+  "retryCount" INTEGER NOT NULL DEFAULT 0,
+  "lastAttemptAt" TIMESTAMP(3),
   "followUpDueAt" TIMESTAMP(3),
   "followUpStatus" TEXT NOT NULL DEFAULT 'NOT_SCHEDULED',
   "followUpSentAt" TIMESTAMP(3),
@@ -924,6 +935,7 @@ CREATE TABLE IF NOT EXISTS "OutreachEnrollment" (
   CONSTRAINT "OutreachEnrollment_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "OutreachEnrollment_dailyStatus_idx" ON "OutreachEnrollment"("dailyStatus");
+CREATE INDEX IF NOT EXISTS "OutreachEnrollment_deliveryStatus_idx" ON "OutreachEnrollment"("deliveryStatus");
 CREATE INDEX IF NOT EXISTS "OutreachEnrollment_followUpStatus_due_idx" ON "OutreachEnrollment"("followUpStatus", "followUpDueAt");
 
 CREATE TABLE IF NOT EXISTS "OutreachLog" (
@@ -934,11 +946,13 @@ CREATE TABLE IF NOT EXISTS "OutreachLog" (
   "recipientEmail" TEXT NOT NULL,
   "recipientName" TEXT NOT NULL,
   "campaignType" TEXT NOT NULL,
+  "followUpStep" INTEGER,
   "subject" TEXT NOT NULL,
   "body" TEXT NOT NULL,
   "status" TEXT NOT NULL,
   "dedupeKey" TEXT,
   "messageId" TEXT,
+  "smtpResponse" TEXT,
   "error" TEXT,
   "sentAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

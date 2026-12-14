@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { logActivity, safeError } from "@/lib/activity";
 import { authorize } from "@/lib/auth/session";
 import { sendMail } from "@/lib/email";
-import { syncInvoiceToSheet } from "@/lib/google-sheets";
+import { pushSoftDeleteToGoogleSheet, syncInvoiceToSheet } from "@/lib/google-sheets";
 import { invoiceTextSummary, toInvoiceDocument } from "@/lib/pdf/invoice";
 import { companySettings } from "@/lib/services/options";
-import { cancelInvoice, createInvoice, getInvoice, updateInvoice } from "@/lib/services/invoices";
+import { cancelInvoice, createInvoice, deleteInvoice, getInvoice, updateInvoice } from "@/lib/services/invoices";
 import { validationFailure } from "@/lib/validation/common";
 import { invoiceSchema } from "@/lib/validation/schemas";
 import type { ActionResult } from "@/types/auth";
@@ -42,6 +42,20 @@ export async function cancelInvoiceAction(id: string): Promise<ActionResult> {
     await syncInvoiceToSheet(invoice);
     refreshInvoice(invoice.id, invoice.clientId);
     return { ok: true, message: "Invoice cancelled." };
+  } catch (error) {
+    return { ok: false, error: safeError(error) };
+  }
+}
+
+export async function deleteInvoiceAction(id: string): Promise<ActionResult> {
+  try {
+    const auth = await authorize("invoices.update");
+    if (!auth.ok) return auth;
+    const deleted = await deleteInvoice(auth.user, id);
+    await pushSoftDeleteToGoogleSheet("finance", `inv_${deleted.id}`);
+    refreshInvoice(deleted.id, deleted.clientId);
+    revalidatePath("/dashboard/payments");
+    return { ok: true, message: "Invoice deleted." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { deleteCalendarEventAction } from "@/actions/calendar";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { ImportButton } from "@/components/layout/import-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
@@ -65,7 +67,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </form>
       </div>
 
-      {view === "month" ? <MonthGrid date={date} items={items} /> : <AgendaList items={items} />}
+      {view === "month" ? <MonthGrid date={date} items={items} /> : <AgendaList items={items} canDelete={can(user, "calendar.update")} />}
     </div>
   );
 }
@@ -126,7 +128,13 @@ function MonthGrid({
   );
 }
 
-function AgendaList({ items }: { items: Awaited<ReturnType<typeof listCalendarItems>> }) {
+function AgendaList({
+  items,
+  canDelete,
+}: {
+  items: Awaited<ReturnType<typeof listCalendarItems>>;
+  canDelete: boolean;
+}) {
   if (!items.length) return <p className="text-sm text-muted">Nothing scheduled in this range.</p>;
   return (
     <ul className="divide-y divide-border rounded-xl border border-border bg-white shadow-sm">
@@ -136,11 +144,20 @@ function AgendaList({ items }: { items: Awaited<ReturnType<typeof listCalendarIt
             <div className="font-medium">{item.title}</div>
             <div className="text-muted">{formatDateTime(item.startAt)}</div>
           </div>
-          {item.href ? (
-            <Link href={item.href} className="text-primary">
-              {item.editable ? "Open" : "View"}
-            </Link>
-          ) : null}
+          <div className="flex items-center gap-3">
+            {item.href ? (
+              <Link href={item.href} className="text-primary">
+                {item.editable ? "Open" : "View"}
+              </Link>
+            ) : null}
+            {canDelete && item.editable ? (
+              <ConfirmButton
+                label="Delete"
+                confirm={`Delete calendar event "${item.title}"?`}
+                action={deleteCalendarEventAction.bind(null, item.id)}
+              />
+            ) : null}
+          </div>
         </li>
       ))}
     </ul>

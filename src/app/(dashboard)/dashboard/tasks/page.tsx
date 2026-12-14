@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { archiveTaskAction } from "@/actions/tasks";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -147,14 +149,21 @@ export default async function TasksPage({
                 <StatusBadge status={task.status} />
               </td>
               <td className="px-4 py-3">{formatDate(task.deadline)}</td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/tasks/${task.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "tasks.update") ? (
-                  <Link href={`/dashboard/tasks/${task.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/tasks/${task.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "tasks.delete") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete task "${task.title}"?`}
+                    action={archiveTaskAction.bind(null, task.id)}
+                  />
                 ) : null}
               </td>
             </tr>

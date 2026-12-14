@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
 import { db } from "@/lib/db";
-import { syncUserToSheet } from "@/lib/google-sheets";
+import { pushSoftDeleteToGoogleSheet, syncUserToSheet } from "@/lib/google-sheets";
 import {
   activateUser,
   createUserAccount,
   deactivateUser,
+  deleteUserAccount,
   updateUserAccount,
 } from "@/lib/services/users";
 import { validationFailure } from "@/lib/validation/common";
@@ -103,6 +104,20 @@ export async function activateUserAction(id: string): Promise<ActionResult> {
     revalidatePath("/dashboard/users");
     revalidatePath("/dashboard/team");
     return { ok: true, message: "User activated." };
+  } catch (error) {
+    return { ok: false, error: safeError(error) };
+  }
+}
+
+export async function deleteUserAction(id: string): Promise<ActionResult> {
+  try {
+    const auth = await authorize("users.delete");
+    if (!auth.ok) return auth;
+    await deleteUserAccount(auth.user, id);
+    await pushSoftDeleteToGoogleSheet("users", id);
+    revalidatePath("/dashboard/users");
+    revalidatePath("/dashboard/team");
+    return { ok: true, message: "User deleted." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { activateUserAction, deactivateUserAction } from "@/actions/users";
+import { activateUserAction, deactivateUserAction, deleteUserAction } from "@/actions/users";
 import { ConfirmButton } from "@/components/layout/confirm-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
@@ -32,11 +32,19 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
                 Edit
               </Link>
             ) : null}
-            {can(user, "users.delete") && !inactive ? (
+            {can(user, "users.delete") && !inactive && account.id !== user.id ? (
               <ConfirmButton label="Deactivate" confirm="Deactivate this account?" action={deactivateUserAction.bind(null, account.id)} />
             ) : null}
             {can(user, "users.delete") && inactive ? (
               <ConfirmButton label="Activate" confirm="Reactivate this account?" action={activateUserAction.bind(null, account.id)} />
+            ) : null}
+            {can(user, "users.delete") && account.id !== user.id ? (
+              <ConfirmButton
+                label="Delete"
+                confirm={`Delete user "${account.name}"? They will be logged out and removed from active users.`}
+                action={deleteUserAction.bind(null, account.id)}
+                redirectTo="/dashboard/users"
+              />
             ) : null}
           </div>
         }

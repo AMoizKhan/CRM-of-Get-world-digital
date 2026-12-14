@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { deletePaymentAction } from "@/actions/payments";
+import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
@@ -70,14 +72,21 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <StatusBadge status={payment.status} />
               </td>
               <td className="px-4 py-3">{formatDate(payment.paidAt)}</td>
-              <td className="px-4 py-3 text-right">
+              <td className="px-4 py-3 text-right whitespace-nowrap">
                 <Link href={`/dashboard/payments/${payment.id}`} className="mr-3 text-primary">
                   View
                 </Link>
                 {can(user, "payments.update") ? (
-                  <Link href={`/dashboard/payments/${payment.id}/edit`} className="text-primary">
+                  <Link href={`/dashboard/payments/${payment.id}/edit`} className="mr-3 text-primary">
                     Edit
                   </Link>
+                ) : null}
+                {can(user, "payments.update") ? (
+                  <ConfirmButton
+                    label="Delete"
+                    confirm={`Delete payment ${payment.reference}? If linked to an invoice, the invoice balance will be recalculated automatically.`}
+                    action={deletePaymentAction.bind(null, payment.id)}
+                  />
                 ) : null}
               </td>
             </tr>
