@@ -5,6 +5,7 @@ import {
   syncClientToSheet,
   syncExpenseToSheet,
   syncInvoiceToSheet,
+  syncLeadToSheet,
   syncPaymentToSheet,
   syncProjectToSheet,
 } from "@/lib/google-sheets";
@@ -308,7 +309,8 @@ export async function importModuleRows(
             "NEW",
           ),
         });
-        await createLead(user, parsed);
+        const created = await createLead(user, parsed);
+      await syncLeadToSheet(created);
         imported += 1;
       } else if (mod === "projects") {
         const clientId = await resolveOrCreateClientId(user, row, maps, true);

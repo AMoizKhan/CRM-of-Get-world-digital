@@ -6,6 +6,7 @@ import {
   columnIndexToLetter,
   ensureSheetTabExists,
   escapeSheetTab,
+  formatSheetProfessionally,
   readSheetValues,
   writeSheetValues,
   type RetryOptions,
@@ -197,6 +198,7 @@ export async function ensureSheetInitialized(
   if (needsHeader) {
     const write = await writeSheetValues(spreadsheetId, headerRange, [expectedCols], retry);
     attempts += write.attempts;
+    await formatSheetProfessionally(spreadsheetId, tabName, expectedCols.length, retry);
   }
 
   return { spreadsheetId, tabName, headersInitialized: needsHeader, attempts };

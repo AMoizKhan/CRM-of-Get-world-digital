@@ -108,7 +108,9 @@ export function GoogleSheetsSyncPanel({ initialStatus }: { initialStatus: Status
       if (json.ok) {
         toast.success("All configured Google Sheets connected successfully.");
       } else {
-        const failed = (json.results || []).filter((r: { connected?: boolean }) => !r.connected).length;
+        const failed = (json.results || []).filter(
+          (r: { configured?: boolean; connected?: boolean }) => r.configured && !r.connected,
+        ).length;
         toast.error(`${failed} sheet connection(s) need attention. Check details below.`);
       }
       await loadStatus();
@@ -168,10 +170,11 @@ export function GoogleSheetsSyncPanel({ initialStatus }: { initialStatus: Status
     }
   }
 
-  const sheets = data.sheets ?? [];
+  const allSheets = data.sheets ?? [];
+  const anyConfigured = allSheets.some((s) => s.configured);
+  const sheets = anyConfigured ? allSheets.filter((s) => s.configured) : allSheets;
   const conflicts = data.conflicts ?? [];
   const logs = data.recentLogs ?? [];
-  const anyConfigured = sheets.some((s) => s.configured);
 
   return (
     <div className="space-y-6">

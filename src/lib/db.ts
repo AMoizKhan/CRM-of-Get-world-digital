@@ -1,12 +1,16 @@
 import "server-only";
 import { Pool } from "pg";
 import { createPgDbClient } from "./db/engine";
+import { MODELS } from "./db/schema";
 import type { DbClient } from "./db/types";
+
+const MODEL_SIGNATURE = Object.keys(MODELS).join(",");
 
 const globalForDb = globalThis as unknown as {
   dbPool?: Pool;
   dbClient?: DbClient;
   dbUrl?: string;
+  dbSchemaSig?: string;
 };
 
 function isLocalhostUrl(url: string) {
@@ -66,14 +70,22 @@ export function buildPoolConfig(connectionString: string) {
 
 function getDbClient(): DbClient {
   const url = getDatabaseUrl();
-  if (globalForDb.dbClient && globalForDb.dbUrl === url) {
+  if (
+    globalForDb.dbClient &&
+    globalForDb.dbUrl === url &&
+    globalForDb.dbSchemaSig === MODEL_SIGNATURE
+  ) {
     return globalForDb.dbClient;
   }
-  const pool = new Pool(buildPoolConfig(url));
+  const pool =
+    globalForDb.dbPool && globalForDb.dbUrl === url
+      ? globalForDb.dbPool
+      : new Pool(buildPoolConfig(url));
   const client = createPgDbClient(pool);
   globalForDb.dbPool = pool;
   globalForDb.dbClient = client;
   globalForDb.dbUrl = url;
+  globalForDb.dbSchemaSig = MODEL_SIGNATURE;
   return client;
 }
 

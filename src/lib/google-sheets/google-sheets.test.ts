@@ -42,9 +42,12 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", {
 const SPREADSHEET_IDS = {
   company: "sheet_company_101",
   clients: "sheet_clients_102",
+  leads: "sheet_leads_107",
+  users: "sheet_users_108",
   credentials: "sheet_credentials_103",
   projects: "sheet_projects_104",
   finance: "sheet_finance_105",
+  outreach: "sheet_outreach_106",
 } as const;
 
 const WEBHOOK_SECRET = "gwd-test-webhook-secret-9988776655";
@@ -190,9 +193,12 @@ beforeEach(() => {
   process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY = privateKey.replace(/\n/g, "\\n");
   process.env.GOOGLE_SHEET_COMPANY_ID = SPREADSHEET_IDS.company;
   process.env.GOOGLE_SHEET_CLIENTS_ID = SPREADSHEET_IDS.clients;
+  process.env.GOOGLE_SHEET_LEADS_ID = SPREADSHEET_IDS.leads;
+  process.env.GOOGLE_SHEET_USERS_ID = SPREADSHEET_IDS.users;
   process.env.GOOGLE_SHEET_CREDENTIALS_ID = SPREADSHEET_IDS.credentials;
   process.env.GOOGLE_SHEET_PROJECTS_ID = SPREADSHEET_IDS.projects;
   process.env.GOOGLE_SHEET_FINANCE_ID = SPREADSHEET_IDS.finance;
+  process.env.GOOGLE_SHEET_OUTREACH_ID = SPREADSHEET_IDS.outreach;
   process.env.GOOGLE_SHEETS_WEBHOOK_SECRET = WEBHOOK_SECRET;
   clearAccessTokenCache();
   resetSyncStoreForTest();
@@ -224,7 +230,7 @@ describe("Google Sheets Service Account Auth & 5-Spreadsheet Connectivity", () =
     const mock = createFakeGoogleSheetsFetch();
     const report = await testAllSheetConnections({ retry: { fetchImpl: mock.fetchImpl, baseDelayMs: 0 } });
     expect(report.ok).toBe(true);
-    expect(report.results).toHaveLength(5);
+    expect(report.results).toHaveLength(SHEET_KEYS.length);
     expect(report.results.map((r) => r.sheetKey)).toEqual([...SHEET_KEYS]);
     for (const res of report.results) {
       expect(res.configured).toBe(true);

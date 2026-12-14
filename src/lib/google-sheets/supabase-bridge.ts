@@ -6,6 +6,8 @@ import type {
   ClientType,
   ExpenseCategory,
   InvoiceStatus,
+  LeadSource,
+  LeadStatus,
   PaymentMethod,
   PaymentStatus,
   Priority,
@@ -32,6 +34,8 @@ export interface SupabaseSyncApplyResult {
 
 const VALID_CLIENT_TYPES = new Set<ClientType>(["INDIVIDUAL", "COMPANY"]);
 const VALID_CLIENT_STATUSES = new Set<ClientStatus>(["ACTIVE", "INACTIVE", "PROSPECT", "ARCHIVED"]);
+const VALID_LEAD_SOURCES = new Set<LeadSource>(["WEBSITE", "REFERRAL", "SOCIAL", "EMAIL", "PHONE", "ADVERTISEMENT", "OTHER"]);
+const VALID_LEAD_STATUSES = new Set<LeadStatus>(["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL_SENT", "NEGOTIATION", "WON", "LOST"]);
 const VALID_PRIORITIES = new Set<Priority>(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 const VALID_PROJECT_STATUSES = new Set<ProjectStatus>([
   "PLANNING",
@@ -664,6 +668,240 @@ async function applyFinanceRecord(
   return { action: "skipped", recordId: record.id, reason: `Unsupported finance recordType "${recordType}".` };
 }
 
+function parseBool(val: unknown, fallback: boolean): boolean {
+  const s = str(val).toLowerCase();
+  if (!s) return fallback;
+  if (["true", "yes", "1", "y"].includes(s)) return true;
+  if (["false", "no", "0", "n"].includes(s)) return false;
+  return fallback;
+}
+
+async function applyOutreachRecord(
+  record: SheetRecord,
+  options: { forceOverwrite?: boolean },
+): Promise<SupabaseSyncApplyResult> {
+  let clientId = str(record.clientId);
+  if (clientId) {
+    const check = await db.client.findUnique({ where: { id: clientId }, select: { id: true } });
+    if (!check) clientId = "";
+  }
+  if (!clientId && str(record.clientEmail)) {
+    const email = str(record.clientEmail).toLowerCase();
+    const byEmail = await db.client.findFirst({
+      where: { email: { contains: email, mode: "insensitive" } },
+      select: { id: true, email: true },
+    });
+    if (byEmail && str(byEmail.email).toLowerCase() === email) {
+      clientId = byEmail.id;
+    }
+  }
+  if (!clientId) {
+    return { action: "skipped", recordId: record.id, reason: "Outreach row requires a matching clientId or clientEmail." };
+  }
+
+  const existing = await db.outreachEnrollment.findUnique({ where: { clientId } });
+  const isDeleted = Boolean(str(record.deletedAt)) || str(record.status).toUpperCase() === "ARCHIVED";
+
+  if (existing && isSupabaseNewer(existing.updatedAt, record.updatedAt, options.forceOverwrite)) {
+    return {
+      action: "conflict",
+      recordId: existing.id,
+      crmUpdatedAt: existing.updatedAt.toISOString(),
+      crmData: {
+        id: existing.id,
+        clientId: str(existing.clientId),
+        eligible: String(existing.eligible),
+        optedOut: String(existing.optedOut),
+        replied: String(existing.replied),
+        dailyStatus: existing.dailyStatus,
+        followUpDueAt: existing.followUpDueAt ? existing.followUpDueAt.toISOString() : "",
+        followUpStatus: existing.followUpStatus,
+        notes: str(existing.notes),
+      },
+    };
+  }
+
+  const eligible = isDeleted ? false : parseBool(record.eligible, existing?.eligible ?? true);
+  const optedOut = parseBool(record.optedOut, existing?.optedOut ?? false);
+  const replied = parseBool(record.replied, existing?.replied ?? false);
+  const followUpDueAt = parseDateSafe(record.followUpDueAt) ?? existing?.followUpDueAt ?? null;
+
+  let dailyStatus = existing?.dailyStatus ?? "PENDING";
+  if (optedOut && dailyStatus === "PENDING") dailyStatus = "OPTED_OUT";
+
+  let followUpStatus = existing?.followUpStatus ?? "NOT_SCHEDULED";
+  if (optedOut && (followUpStatus === "SCHEDULED" || followUpStatus === "NOT_SCHEDULED")) {
+    followUpStatus = "STOPPED_OPTED_OUT";
+  } else if (replied && (followUpStatus === "SCHEDULED" || followUpStatus === "NOT_SCHEDULED")) {
+    followUpStatus = "STOPPED_REPLIED";
+  }
+
+  const now = new Date();
+  if (existing) {
+    await db.outreachEnrollment.update({
+      where: { id: existing.id },
+      data: {
+        eligible,
+        optedOut,
+        optedOutAt: optedOut ? existing.optedOutAt ?? now : null,
+        replied,
+        repliedAt: replied ? existing.repliedAt ?? now : null,
+        dailyStatus,
+        followUpDueAt,
+        followUpStatus,
+        notes: nullable(record.notes),
+      },
+    });
+    return { action: isDeleted ? "soft_deleted" : "updated", recordId: existing.id };
+  }
+
+  const created = await db.outreachEnrollment.create({
+    data: {
+      id: record.id || undefined,
+      clientId,
+      eligible,
+      optedOut,
+      optedOutAt: optedOut ? now : null,
+      replied,
+      repliedAt: replied ? now : null,
+      dailyStatus,
+      followUpDueAt,
+      followUpStatus,
+      notes: nullable(record.notes),
+    },
+    select: { id: true },
+  });
+  return { action: "created", recordId: created.id };
+}
+
+async function applyLeadRecord(
+  record: SheetRecord,
+  options: { forceOverwrite?: boolean },
+): Promise<SupabaseSyncApplyResult> {
+  const incomingName = str(record.name);
+  const incomingEmail = nullable(record.email)?.toLowerCase() ?? null;
+  const isDeleted = Boolean(str(record.deletedAt)) || str(record.status).toUpperCase() === "ARCHIVED";
+
+  let existing = record.id ? await db.lead.findUnique({ where: { id: record.id } }) : null;
+  if (!existing && incomingEmail) {
+    existing = await db.lead.findFirst({
+      where: { email: { contains: incomingEmail, mode: "insensitive" } },
+    });
+    if (existing && str(existing.email).toLowerCase() !== incomingEmail) {
+      existing = null;
+    }
+  }
+
+  if (!existing && !incomingName) {
+    return { action: "skipped", recordId: record.id, reason: "Lead name is required." };
+  }
+
+  if (existing) {
+    const incomingSource = normalizeEnum(record.source, VALID_LEAD_SOURCES, existing.source);
+    const incomingStatus = normalizeEnum(record.status, VALID_LEAD_STATUSES, existing.status);
+
+    if (isSupabaseNewer(existing.updatedAt, record.updatedAt, options.forceOverwrite)) {
+      return {
+        action: "conflict",
+        recordId: existing.id,
+        crmUpdatedAt: existing.updatedAt.toISOString(),
+        crmData: {
+          id: existing.id,
+          name: existing.name,
+          company: str(existing.company),
+          email: str(existing.email),
+          phone: str(existing.phone),
+          source: existing.source,
+          estimatedBudget: existing.estimatedBudget ? existing.estimatedBudget.toString() : "",
+          interestedService: str(existing.interestedService),
+          nextFollowUp: existing.nextFollowUp ? existing.nextFollowUp.toISOString().slice(0, 10) : "",
+          status: existing.status,
+          notes: str(existing.notes),
+          deletedAt: existing.deletedAt ? existing.deletedAt.toISOString() : "",
+        },
+      };
+    }
+
+    await db.lead.update({
+      where: { id: existing.id },
+      data: {
+        name: incomingName || existing.name,
+        company: nullable(record.company),
+        email: incomingEmail,
+        phone: nullable(record.phone),
+        source: incomingSource,
+        estimatedBudget: parseMoneyNullable(record.estimatedBudget),
+        interestedService: nullable(record.interestedService),
+        nextFollowUp: parseDateSafe(record.nextFollowUp),
+        status: incomingStatus,
+        notes: nullable(record.notes),
+        deletedAt: isDeleted ? parseDateSafe(record.deletedAt) ?? new Date() : null,
+      },
+    });
+    return { action: isDeleted ? "soft_deleted" : "updated", recordId: existing.id };
+  }
+
+  const created = await db.lead.create({
+    data: {
+      id: record.id || undefined,
+      name: incomingName,
+      company: nullable(record.company),
+      email: incomingEmail,
+      phone: nullable(record.phone),
+      source: normalizeEnum(record.source, VALID_LEAD_SOURCES, "OTHER"),
+      estimatedBudget: parseMoneyNullable(record.estimatedBudget),
+      interestedService: nullable(record.interestedService),
+      nextFollowUp: parseDateSafe(record.nextFollowUp),
+      status: normalizeEnum(record.status, VALID_LEAD_STATUSES, "NEW"),
+      notes: nullable(record.notes),
+      deletedAt: isDeleted ? parseDateSafe(record.deletedAt) ?? new Date() : null,
+    },
+    select: { id: true },
+  });
+  return { action: isDeleted ? "soft_deleted" : "created", recordId: created.id };
+}
+
+async function applyUserRecord(
+  record: SheetRecord,
+  options: { forceOverwrite?: boolean },
+): Promise<SupabaseSyncApplyResult> {
+  // For security, spreadsheet edits can update contact metadata on existing users only — never escalate roles or create passwords.
+  const email = nullable(record.email)?.toLowerCase() ?? null;
+  let existing = record.id ? await db.user.findUnique({ where: { id: record.id } }) : null;
+  if (!existing && email) {
+    existing = await db.user.findUnique({ where: { email } });
+  }
+  if (!existing) {
+    return { action: "skipped", recordId: record.id, reason: "Create new CRM users inside User Management so passwords and roles are securely assigned." };
+  }
+  if (isSupabaseNewer(existing.updatedAt, record.updatedAt, options.forceOverwrite)) {
+    return {
+      action: "conflict",
+      recordId: existing.id,
+      crmUpdatedAt: existing.updatedAt.toISOString(),
+      crmData: {
+        id: existing.id,
+        name: existing.name,
+        email: existing.email,
+        phone: str(existing.phone),
+        designation: str(existing.designation),
+        department: str(existing.department),
+        status: existing.status,
+      },
+    };
+  }
+  await db.user.update({
+    where: { id: existing.id },
+    data: {
+      name: str(record.name) || existing.name,
+      phone: nullable(record.phone),
+      designation: nullable(record.designation),
+      department: nullable(record.department),
+    },
+  });
+  return { action: "updated", recordId: existing.id };
+}
+
 export async function applySheetRecordToSupabase(
   sheetKey: SheetKey,
   record: SheetRecord,
@@ -678,10 +916,16 @@ export async function applySheetRecordToSupabase(
       return applyCompanyRecord(record, options);
     case "clients":
       return applyClientRecord(record, options);
+    case "leads":
+      return applyLeadRecord(record, options);
+    case "users":
+      return applyUserRecord(record, options);
     case "projects":
       return applyProjectRecord(record, options);
     case "finance":
       return applyFinanceRecord(record, options);
+    case "outreach":
+      return applyOutreachRecord(record, options);
     case "credentials":
       // Credentials spreadsheet stores only vault/secret manager references — kept in sheet + sync mirror.
       return { action: "skipped", recordId: record.id };
@@ -845,6 +1089,85 @@ export async function loadSupabaseRecordsForSheetPush(sheetKey: SheetKey): Promi
         },
       })),
     ];
+  }
+
+  if (sheetKey === "leads") {
+    const leads = await db.lead.findMany({
+      where: { deletedAt: null },
+      include: { assignedUser: { select: { name: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return leads.map((l) => ({
+      id: l.id,
+      data: {
+        name: l.name,
+        company: str(l.company),
+        email: str(l.email),
+        phone: str(l.phone),
+        source: l.source,
+        estimatedBudget: l.estimatedBudget ? l.estimatedBudget.toString() : "",
+        interestedService: str(l.interestedService),
+        assignedTo: str(l.assignedUser?.name),
+        nextFollowUp: l.nextFollowUp ? l.nextFollowUp.toISOString().slice(0, 10) : "",
+        status: l.status,
+        notes: str(l.notes),
+        convertedAt: l.convertedAt ? l.convertedAt.toISOString().slice(0, 10) : "",
+      },
+    }));
+  }
+
+  if (sheetKey === "users") {
+    const users = await db.user.findMany({
+      include: { role: { select: { name: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return users.map((u) => ({
+      id: u.id,
+      data: {
+        name: u.name,
+        email: u.email,
+        phone: str(u.phone),
+        role: u.role?.name ? u.role.name.replaceAll("_", " ") : "",
+        designation: str(u.designation),
+        department: str(u.department),
+        status: u.status,
+        allowedModules:
+          u.role?.name === "SUPER_ADMIN"
+            ? "ALL MODULES"
+            : Array.isArray(u.allowedModules)
+              ? u.allowedModules.join(", ")
+              : "Role defaults",
+        joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : "",
+        lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : "",
+      },
+    }));
+  }
+
+  if (sheetKey === "outreach") {
+    const enrollments = await db.outreachEnrollment.findMany({
+      include: { client: { select: { id: true, name: true, companyName: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return enrollments.map((e) => ({
+      id: e.id,
+      data: {
+        clientId: str(e.clientId),
+        clientName: str(e.client?.name),
+        clientEmail: str(e.client?.email),
+        companyName: str(e.client?.companyName),
+        eligible: String(e.eligible),
+        optedOut: String(e.optedOut),
+        replied: String(e.replied),
+        dailyStatus: e.dailyStatus,
+        dailySentAt: e.dailySentAt ? e.dailySentAt.toISOString() : "",
+        followUpDueAt: e.followUpDueAt ? e.followUpDueAt.toISOString() : "",
+        followUpStatus: e.followUpStatus,
+        followUpSentAt: e.followUpSentAt ? e.followUpSentAt.toISOString() : "",
+        lastError: str(e.lastError),
+        notes: str(e.notes),
+        status: e.optedOut ? "OPTED_OUT" : e.eligible ? "ACTIVE" : "PAUSED",
+      },
+    }));
   }
 
   return [];

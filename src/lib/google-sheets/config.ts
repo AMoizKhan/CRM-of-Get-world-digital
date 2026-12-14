@@ -3,7 +3,7 @@ import { z } from "zod";
 import { can, canAny } from "@/lib/permissions/access";
 import type { CurrentUser } from "@/types/auth";
 
-export const SHEET_KEYS = ["company", "clients", "credentials", "projects", "finance"] as const;
+export const SHEET_KEYS = ["company", "clients", "leads", "users", "credentials", "projects", "finance", "outreach"] as const;
 export type SheetKey = (typeof SHEET_KEYS)[number];
 
 export type SheetAction = "read" | "create" | "update" | "delete";
@@ -82,6 +82,66 @@ export const SHEET_DEFINITIONS: Record<SheetKey, SheetDefinition> = {
     ],
     searchableFields: ["id", "name", "companyName", "email", "phone", "city", "country", "notes"],
     revalidatePaths: ["/dashboard/clients", "/dashboard"],
+  },
+  leads: {
+    key: "leads",
+    label: "Leads Data",
+    envIdVar: "GOOGLE_SHEET_LEADS_ID",
+    envTabVar: "GOOGLE_SHEET_LEADS_TAB",
+    defaultTab: "Leads",
+    idPrefix: "led",
+    columns: [
+      "id",
+      "name",
+      "company",
+      "email",
+      "phone",
+      "source",
+      "estimatedBudget",
+      "interestedService",
+      "assignedTo",
+      "nextFollowUp",
+      "status",
+      "notes",
+      "convertedAt",
+      "version",
+      "createdAt",
+      "updatedAt",
+      "deletedAt",
+      "syncSource",
+      "lastSyncedAt",
+    ],
+    searchableFields: ["id", "name", "company", "email", "phone", "source", "interestedService", "status", "notes"],
+    revalidatePaths: ["/dashboard/leads", "/dashboard"],
+  },
+  users: {
+    key: "users",
+    label: "Admin & CRM Users",
+    envIdVar: "GOOGLE_SHEET_USERS_ID",
+    envTabVar: "GOOGLE_SHEET_USERS_TAB",
+    defaultTab: "Admin & Users",
+    idPrefix: "usr",
+    columns: [
+      "id",
+      "name",
+      "email",
+      "phone",
+      "role",
+      "designation",
+      "department",
+      "status",
+      "allowedModules",
+      "joiningDate",
+      "lastLoginAt",
+      "version",
+      "createdAt",
+      "updatedAt",
+      "deletedAt",
+      "syncSource",
+      "lastSyncedAt",
+    ],
+    searchableFields: ["id", "name", "email", "phone", "role", "designation", "department", "status"],
+    revalidatePaths: ["/dashboard/users", "/dashboard/team", "/dashboard"],
   },
   credentials: {
     key: "credentials",
@@ -187,6 +247,40 @@ export const SHEET_DEFINITIONS: Record<SheetKey, SheetDefinition> = {
       "/dashboard/reports",
     ],
   },
+  outreach: {
+    key: "outreach",
+    label: "Email Outreach",
+    envIdVar: "GOOGLE_SHEET_OUTREACH_ID",
+    envTabVar: "GOOGLE_SHEET_OUTREACH_TAB",
+    defaultTab: "Outreach",
+    idPrefix: "out",
+    columns: [
+      "id",
+      "clientId",
+      "clientName",
+      "clientEmail",
+      "companyName",
+      "eligible",
+      "optedOut",
+      "replied",
+      "dailyStatus",
+      "dailySentAt",
+      "followUpDueAt",
+      "followUpStatus",
+      "followUpSentAt",
+      "lastError",
+      "notes",
+      "status",
+      "version",
+      "createdAt",
+      "updatedAt",
+      "deletedAt",
+      "syncSource",
+      "lastSyncedAt",
+    ],
+    searchableFields: ["id", "clientId", "clientName", "clientEmail", "companyName", "dailyStatus", "followUpStatus", "notes"],
+    revalidatePaths: ["/dashboard/outreach", "/dashboard"],
+  },
 };
 
 export function isSheetKey(value: string): value is SheetKey {
@@ -195,7 +289,8 @@ export function isSheetKey(value: string): value is SheetKey {
 
 export function getSpreadsheetId(key: SheetKey): string | null {
   const def = SHEET_DEFINITIONS[key];
-  const raw = process.env[def.envIdVar]?.trim() || process.env.GOOGLE_SPREADSHEET_ID?.trim();
+  const fallbackVar = key === "users" ? process.env.GOOGLE_SHEET_CREDENTIALS_ID?.trim() : undefined;
+  const raw = process.env[def.envIdVar]?.trim() || fallbackVar || process.env.GOOGLE_SPREADSHEET_ID?.trim();
   return raw || null;
 }
 
@@ -243,6 +338,10 @@ export function hasSheetPermission(user: CurrentUser, key: SheetKey, action: She
       return action === "read" ? can(user, "settings.read") : can(user, "settings.manage");
     case "clients":
       return can(user, `clients.${action}`);
+    case "leads":
+      return can(user, `leads.${action}`);
+    case "users":
+      return can(user, `users.${action}`);
     case "credentials":
       return action === "read"
         ? canAny(user, ["settings.read", "settings.manage"]) && user.role !== "TEAM_MEMBER"
@@ -261,6 +360,10 @@ export function hasSheetPermission(user: CurrentUser, key: SheetKey, action: She
         return canAny(user, ["invoices.update", "payments.update", "expenses.update"]);
       }
       return canAny(user, ["expenses.delete", "invoices.update"]);
+    case "outreach":
+      return action === "read"
+        ? canAny(user, ["outreach.read", "outreach.manage"])
+        : can(user, "outreach.manage");
   }
 }
 
@@ -411,21 +514,73 @@ export const financeSheetSchema = z.object({
   notes: optionalText(4000),
 });
 
+export const leadSheetSchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  name: z.string().trim().min(1, "Lead name is required.").max(180),
+  company: optionalText(180),
+  email: optionalText(200),
+  phone: optionalText(60),
+  source: optionalText(40),
+  estimatedBudget: optionalText(40),
+  interestedService: optionalText(200),
+  assignedTo: optionalText(160),
+  nextFollowUp: optionalText(40),
+  status: optionalText(40),
+  notes: optionalText(5000),
+  convertedAt: optionalText(40),
+});
+
+export const userSheetSchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  name: z.string().trim().min(1, "User name is required.").max(180),
+  email: optionalText(200),
+  phone: optionalText(60),
+  role: optionalText(60),
+  designation: optionalText(120),
+  department: optionalText(120),
+  status: optionalText(40),
+  allowedModules: optionalText(500),
+  joiningDate: optionalText(40),
+  lastLoginAt: optionalText(60),
+});
+
+export const outreachSheetSchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  clientId: optionalText(120),
+  clientName: optionalText(180),
+  clientEmail: optionalText(200),
+  companyName: optionalText(180),
+  eligible: optionalText(20),
+  optedOut: optionalText(20),
+  replied: optionalText(20),
+  dailyStatus: optionalText(40),
+  dailySentAt: optionalText(60),
+  followUpDueAt: optionalText(60),
+  followUpStatus: optionalText(40),
+  followUpSentAt: optionalText(60),
+  lastError: optionalText(500),
+  notes: optionalText(2000),
+  status: optionalText(40),
+});
+
 export function validateSheetInput(
   key: SheetKey,
   input: Record<string, unknown>,
   partial = false,
 ): Record<string, string> {
-  if (key === "credentials") {
+  if (key === "credentials" || key === "users") {
     assertSafeCredentialPayload(input);
   }
 
   const schemaMap = {
     company: companySheetSchema,
     clients: clientSheetSchema,
+    leads: leadSheetSchema,
+    users: userSheetSchema,
     credentials: credentialSheetSchema,
     projects: projectSheetSchema,
     finance: financeSheetSchema,
+    outreach: outreachSheetSchema,
   } as const;
 
   const baseSchema = schemaMap[key];

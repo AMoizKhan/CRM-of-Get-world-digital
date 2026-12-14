@@ -383,3 +383,109 @@ export async function appendSheetRow(
   );
   return { updatedRange: data.updates?.updatedRange, attempts };
 }
+
+export async function formatSheetProfessionally(
+  spreadsheetId: string,
+  tabName: string,
+  columnCount: number,
+  options?: RetryOptions,
+): Promise<void> {
+  try {
+    const meta = await getSpreadsheetMetadata(spreadsheetId, options);
+    const sheet = meta.data.sheets.find((s) => s.properties.title === tabName);
+    if (!sheet) return;
+    const sheetId = sheet.properties.sheetId;
+
+    await sheetsApiRequest(
+      `/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        ...options,
+        method: "POST",
+        body: {
+          requests: [
+            {
+              updateSheetProperties: {
+                properties: {
+                  sheetId,
+                  gridProperties: { frozenRowCount: 1 },
+                },
+                fields: "gridProperties.frozenRowCount",
+              },
+            },
+            {
+              repeatCell: {
+                range: {
+                  sheetId,
+                  startRowIndex: 0,
+                  endRowIndex: 1,
+                  startColumnIndex: 0,
+                  endColumnIndex: columnCount,
+                },
+                cell: {
+                  userEnteredFormat: {
+                    backgroundColor: { red: 0.063, green: 0.09, blue: 0.169 },
+                    horizontalAlignment: "LEFT",
+                    verticalAlignment: "MIDDLE",
+                    textFormat: {
+                      foregroundColor: { red: 1, green: 1, blue: 1 },
+                      fontSize: 10,
+                      bold: true,
+                    },
+                  },
+                },
+                fields:
+                  "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+              },
+            },
+            {
+              updateDimensionProperties: {
+                range: {
+                  sheetId,
+                  dimension: "ROWS",
+                  startIndex: 0,
+                  endIndex: 1,
+                },
+                properties: { pixelSize: 36 },
+                fields: "pixelSize",
+              },
+            },
+            {
+              repeatCell: {
+                range: {
+                  sheetId,
+                  startRowIndex: 1,
+                  endRowIndex: 1000,
+                  startColumnIndex: 0,
+                  endColumnIndex: columnCount,
+                },
+                cell: {
+                  userEnteredFormat: {
+                    verticalAlignment: "MIDDLE",
+                    wrapStrategy: "WRAP",
+                    textFormat: {
+                      foregroundColor: { red: 0.059, green: 0.09, blue: 0.165 },
+                      fontSize: 10,
+                    },
+                  },
+                },
+                fields: "userEnteredFormat(verticalAlignment,wrapStrategy,textFormat)",
+              },
+            },
+            {
+              autoResizeDimensions: {
+                dimensions: {
+                  sheetId,
+                  dimension: "COLUMNS",
+                  startIndex: 0,
+                  endIndex: columnCount,
+                },
+              },
+            },
+          ],
+        },
+      },
+    );
+  } catch {
+    /* Non-fatal: formatting is best-effort and skipped in minimal mocks */
+  }
+}

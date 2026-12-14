@@ -55,6 +55,8 @@ export const PERMISSIONS = [
   ["team.read", "View the team directory", "team"],
   ["team.create", "Add team members", "team"],
   ["team.update", "Update team members", "team"],
+  ["outreach.read", "View email outreach campaigns and logs", "outreach"],
+  ["outreach.manage", "Configure and send email outreach campaigns", "outreach"],
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number][0];
@@ -93,6 +95,7 @@ export interface PermissionModuleDefinition {
 export const PERMISSION_MODULES: PermissionModuleDefinition[] = [
   { key: "clients", label: "Clients", description: "View, create, edit, archive & import clients", permissions: ["clients.create", "clients.read", "clients.update", "clients.delete"] },
   { key: "leads", label: "Leads", description: "Full access to leads, follow-ups & conversion", permissions: ["leads.create", "leads.read", "leads.update", "leads.delete", "leads.convert"] },
+  { key: "outreach", label: "Email Outreach", description: "Scheduled daily emails, follow-ups, templates & logs", permissions: ["outreach.read", "outreach.manage"] },
   { key: "projects", label: "Projects", description: "Manage projects, milestones & comments", permissions: ["projects.create", "projects.read", "projects.read.assigned", "projects.update", "projects.delete"] },
   { key: "tasks", label: "Tasks", description: "Manage tasks, kanban & assignments", permissions: ["tasks.create", "tasks.read", "tasks.read.assigned", "tasks.update", "tasks.delete"] },
   { key: "tickets", label: "Tickets", description: "Manage support tickets & internal notes", permissions: ["tickets.create", "tickets.read", "tickets.read.assigned", "tickets.update", "tickets.delete", "tickets.internal"] },

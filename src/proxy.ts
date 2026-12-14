@@ -18,6 +18,7 @@ export function proxy(request: NextRequest) {
 
   if (
     pathname === "/api/health" ||
+    pathname === "/api/outreach/unsubscribe" ||
     pathname.startsWith("/api/branding") ||
     pathname.startsWith("/api/cron") ||
     pathname === "/api/integrations/google-sheets/webhook"

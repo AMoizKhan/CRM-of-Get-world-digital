@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
+import { db } from "@/lib/db";
+import { syncUserToSheet } from "@/lib/google-sheets";
 import {
   activateUser,
   createUserAccount,
@@ -12,6 +14,27 @@ import {
 import { validationFailure } from "@/lib/validation/common";
 import { userSchema } from "@/lib/validation/schemas";
 import type { ActionResult } from "@/types/auth";
+
+async function pushUserProfileToSheet(userId: string) {
+  const row = await db.user.findUnique({
+    where: { id: userId },
+    include: { role: { select: { name: true } } },
+  });
+  if (!row) return;
+  await syncUserToSheet({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    roleName: row.role?.name,
+    designation: row.designation,
+    department: row.department,
+    status: row.status,
+    allowedModules: row.allowedModules,
+    joiningDate: row.joiningDate,
+    lastLoginAt: row.lastLoginAt,
+  });
+}
 
 export async function saveTeamMemberAction(id: string | null, input: unknown): Promise<ActionResult> {
   try {
@@ -26,6 +49,7 @@ export async function saveTeamMemberAction(id: string | null, input: unknown): P
     const user = id
       ? await updateUserAccount(auth.user, id, parsed.data, "team")
       : await createUserAccount(auth.user, parsed.data, "team");
+    await pushUserProfileToSheet(user.id);
     revalidatePath("/dashboard/team");
     revalidatePath("/dashboard/users");
     return { ok: true, id: user.id, message: id ? "Team member updated." : "Team member added." };
@@ -47,6 +71,7 @@ export async function saveUserAction(id: string | null, input: unknown): Promise
     const user = id
       ? await updateUserAccount(auth.user, id, parsed.data, "users")
       : await createUserAccount(auth.user, parsed.data, "users");
+    await pushUserProfileToSheet(user.id);
     revalidatePath("/dashboard/users");
     revalidatePath("/dashboard/team");
     return { ok: true, id: user.id, message: id ? "User updated." : "User created." };
@@ -60,6 +85,7 @@ export async function deactivateUserAction(id: string): Promise<ActionResult> {
     const auth = await authorize("users.delete");
     if (!auth.ok) return auth;
     await deactivateUser(auth.user, id);
+    await pushUserProfileToSheet(id);
     revalidatePath("/dashboard/users");
     revalidatePath("/dashboard/team");
     return { ok: true, message: "User deactivated." };
@@ -73,6 +99,7 @@ export async function activateUserAction(id: string): Promise<ActionResult> {
     const auth = await authorize("users.delete");
     if (!auth.ok) return auth;
     await activateUser(auth.user, id);
+    await pushUserProfileToSheet(id);
     revalidatePath("/dashboard/users");
     revalidatePath("/dashboard/team");
     return { ok: true, message: "User activated." };

@@ -90,6 +90,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const allOk = results.every((r) => r.ok);
+  const activeResults = results.filter((r) => !("skipped" in r && r.skipped));
+  const allOk = activeResults.length > 0 && activeResults.every((r) => r.ok);
   return NextResponse.json({ ok: allOk, results }, { status: allOk ? 200 : 207 });
 }

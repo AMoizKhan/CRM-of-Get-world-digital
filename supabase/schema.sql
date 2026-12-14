@@ -1,4 +1,4 @@
-﻿-- 20261207094844_init
+-- 20261207094844_init
 -- CreateEnum
 CREATE TYPE "UserStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'SUSPENDED');
 
@@ -876,3 +876,78 @@ ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_userId_fkey" FOREIGN KEY (
 -- AlterTable
 ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "allowedModules" JSONB;
 
+
+
+-- Outreach module tables (Email Outreach: Scheduled Daily & Follow-Up Emails)
+CREATE TABLE IF NOT EXISTS "OutreachCampaign" (
+  "id" TEXT NOT NULL,
+  "type" TEXT NOT NULL,
+  "name" TEXT NOT NULL,
+  "enabled" BOOLEAN NOT NULL DEFAULT false,
+  "subjectTemplate" TEXT NOT NULL,
+  "bodyTemplate" TEXT NOT NULL,
+  "sendTime" TEXT NOT NULL DEFAULT '09:00',
+  "timezone" TEXT NOT NULL DEFAULT 'Asia/Karachi',
+  "dailyLimit" INTEGER NOT NULL DEFAULT 50,
+  "followUpDelayDays" INTEGER NOT NULL DEFAULT 3,
+  "lastRunAt" TIMESTAMP(3),
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "OutreachCampaign_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "OutreachCampaign_type_key" UNIQUE ("type")
+);
+
+CREATE TABLE IF NOT EXISTS "OutreachEnrollment" (
+  "id" TEXT NOT NULL,
+  "clientId" TEXT,
+  "leadId" TEXT,
+  "eligible" BOOLEAN NOT NULL DEFAULT true,
+  "optedOut" BOOLEAN NOT NULL DEFAULT false,
+  "optedOutAt" TIMESTAMP(3),
+  "replied" BOOLEAN NOT NULL DEFAULT false,
+  "repliedAt" TIMESTAMP(3),
+  "dailyStatus" TEXT NOT NULL DEFAULT 'PENDING',
+  "dailySentAt" TIMESTAMP(3),
+  "followUpDueAt" TIMESTAMP(3),
+  "followUpStatus" TEXT NOT NULL DEFAULT 'NOT_SCHEDULED',
+  "followUpSentAt" TIMESTAMP(3),
+  "customFollowUpSubject" TEXT,
+  "customFollowUpBody" TEXT,
+  "lastError" TEXT,
+  "notes" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "OutreachEnrollment_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "OutreachEnrollment_clientId_key" UNIQUE ("clientId"),
+  CONSTRAINT "OutreachEnrollment_leadId_key" UNIQUE ("leadId"),
+  CONSTRAINT "OutreachEnrollment_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "OutreachEnrollment_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "OutreachEnrollment_dailyStatus_idx" ON "OutreachEnrollment"("dailyStatus");
+CREATE INDEX IF NOT EXISTS "OutreachEnrollment_followUpStatus_due_idx" ON "OutreachEnrollment"("followUpStatus", "followUpDueAt");
+
+CREATE TABLE IF NOT EXISTS "OutreachLog" (
+  "id" TEXT NOT NULL,
+  "enrollmentId" TEXT,
+  "clientId" TEXT,
+  "leadId" TEXT,
+  "recipientEmail" TEXT NOT NULL,
+  "recipientName" TEXT NOT NULL,
+  "campaignType" TEXT NOT NULL,
+  "subject" TEXT NOT NULL,
+  "body" TEXT NOT NULL,
+  "status" TEXT NOT NULL,
+  "dedupeKey" TEXT,
+  "messageId" TEXT,
+  "error" TEXT,
+  "sentAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "OutreachLog_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "OutreachLog_dedupeKey_key" UNIQUE ("dedupeKey"),
+  CONSTRAINT "OutreachLog_enrollmentId_fkey" FOREIGN KEY ("enrollmentId") REFERENCES "OutreachEnrollment"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT "OutreachLog_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT "OutreachLog_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "OutreachLog_sentAt_idx" ON "OutreachLog"("sentAt");
+CREATE INDEX IF NOT EXISTS "OutreachLog_clientId_idx" ON "OutreachLog"("clientId");
+CREATE INDEX IF NOT EXISTS "OutreachLog_leadId_idx" ON "OutreachLog"("leadId");

@@ -46,7 +46,10 @@ export type ModelKey =
   | "notification"
   | "activityLog"
   | "companySetting"
-  | "numberSequence";
+  | "numberSequence"
+  | "outreachCampaign"
+  | "outreachEnrollment"
+  | "outreachLog";
 
 export const MODELS: Record<ModelKey, ModelSpec> = {
   user: {
@@ -490,8 +493,10 @@ export const MODELS: Record<ModelKey, ModelSpec> = {
     defaults: {
       id: "default",
       companyName: "GetWorld Digital",
-      website: "https://getworld.digital",
-      email: "hello@getworld.digital",
+      website: "https://www.getworlddigital.com",
+      email: "info@getworlddigital.com",
+      phone: "+1 713 659 9748",
+      address: "30 N Gould St, Sheridan, WY 82801, USA",
       invoicePrefix: "GWD",
       currency: "USD",
       timezone: "Asia/Karachi",
@@ -505,5 +510,66 @@ export const MODELS: Record<ModelKey, ModelSpec> = {
     columns: ["key", "value"],
     defaults: { value: 0 },
     relations: {},
+  },
+  outreachCampaign: {
+    table: "OutreachCampaign",
+    pk: ["id"],
+    autoId: true,
+    hasCreatedAt: true,
+    hasUpdatedAt: true,
+    columns: [
+      "id", "type", "name", "enabled", "subjectTemplate", "bodyTemplate",
+      "sendTime", "timezone", "dailyLimit", "followUpDelayDays", "lastRunAt",
+      "createdAt", "updatedAt",
+    ],
+    defaults: {
+      enabled: false,
+      sendTime: "09:00",
+      timezone: "Asia/Karachi",
+      dailyLimit: 50,
+      followUpDelayDays: 3,
+    },
+    relations: {},
+  },
+  outreachEnrollment: {
+    table: "OutreachEnrollment",
+    pk: ["id"],
+    autoId: true,
+    hasCreatedAt: true,
+    hasUpdatedAt: true,
+    columns: [
+      "id", "clientId", "leadId", "eligible", "optedOut", "optedOutAt", "replied", "repliedAt",
+      "dailyStatus", "dailySentAt", "followUpDueAt", "followUpStatus", "followUpSentAt",
+      "customFollowUpSubject", "customFollowUpBody", "lastError", "notes",
+      "createdAt", "updatedAt",
+    ],
+    defaults: {
+      eligible: true,
+      optedOut: false,
+      replied: false,
+      dailyStatus: "PENDING",
+      followUpStatus: "NOT_SCHEDULED",
+    },
+    relations: {
+      client: { kind: "belongsTo", target: "client", fk: "clientId" },
+      lead: { kind: "belongsTo", target: "lead", fk: "leadId" },
+      logs: { kind: "hasMany", target: "outreachLog", fk: "enrollmentId" },
+    },
+  },
+  outreachLog: {
+    table: "OutreachLog",
+    pk: ["id"],
+    autoId: true,
+    hasCreatedAt: true,
+    columns: [
+      "id", "enrollmentId", "clientId", "leadId", "recipientEmail", "recipientName",
+      "campaignType", "subject", "body", "status", "dedupeKey", "messageId",
+      "error", "sentAt", "createdAt",
+    ],
+    relations: {
+      enrollment: { kind: "belongsTo", target: "outreachEnrollment", fk: "enrollmentId" },
+      client: { kind: "belongsTo", target: "client", fk: "clientId" },
+      lead: { kind: "belongsTo", target: "lead", fk: "leadId" },
+    },
   },
 };

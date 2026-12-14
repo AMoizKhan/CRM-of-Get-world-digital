@@ -1,7 +1,14 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { revalidatePath } from "next/cache";
-import { getSpreadsheetMetadata, type RetryOptions } from "./client";
+import {
+  columnIndexToLetter,
+  escapeSheetTab,
+  formatSheetProfessionally,
+  getSpreadsheetMetadata,
+  writeSheetValues,
+  type RetryOptions,
+} from "./client";
 import {
   SHEET_DEFINITIONS,
   SHEET_KEYS,
@@ -396,6 +403,105 @@ export async function syncExpenseToSheet(expense: {
   });
 }
 
+export async function syncLeadToSheet(lead: {
+  id: string;
+  name: string;
+  company?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  source?: string | null;
+  estimatedBudget?: { toString(): string } | string | number | null;
+  interestedService?: string | null;
+  assignedTo?: string | null;
+  nextFollowUp?: Date | string | null;
+  status?: string | null;
+  notes?: string | null;
+  convertedAt?: Date | string | null;
+}) {
+  return pushRecordToGoogleSheet("leads", lead.id, {
+    name: lead.name,
+    company: textVal(lead.company),
+    email: textVal(lead.email),
+    phone: textVal(lead.phone),
+    source: textVal(lead.source || "OTHER"),
+    estimatedBudget: textVal(lead.estimatedBudget),
+    interestedService: textVal(lead.interestedService),
+    assignedTo: textVal(lead.assignedTo),
+    nextFollowUp: lead.nextFollowUp ? isoText(lead.nextFollowUp).slice(0, 10) : "",
+    status: textVal(lead.status || "NEW"),
+    notes: textVal(lead.notes),
+    convertedAt: lead.convertedAt ? isoText(lead.convertedAt).slice(0, 10) : "",
+  });
+}
+
+export async function syncUserToSheet(account: {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  roleName?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  status?: string | null;
+  allowedModules?: unknown;
+  joiningDate?: Date | string | null;
+  lastLoginAt?: Date | string | null;
+}) {
+  return pushRecordToGoogleSheet("users", account.id, {
+    name: account.name,
+    email: account.email,
+    phone: textVal(account.phone),
+    role: textVal(account.roleName).replaceAll("_", " "),
+    designation: textVal(account.designation),
+    department: textVal(account.department),
+    status: textVal(account.status || "ACTIVE"),
+    allowedModules:
+      account.roleName === "SUPER_ADMIN"
+        ? "ALL MODULES"
+        : Array.isArray(account.allowedModules)
+          ? account.allowedModules.join(", ")
+          : "Role defaults",
+    joiningDate: account.joiningDate ? isoText(account.joiningDate).slice(0, 10) : "",
+    lastLoginAt: isoText(account.lastLoginAt),
+  });
+}
+
+export async function syncOutreachToSheet(enrollment: {
+  id: string;
+  clientId: string;
+  clientName?: string | null;
+  clientEmail?: string | null;
+  companyName?: string | null;
+  eligible: boolean;
+  optedOut: boolean;
+  replied: boolean;
+  dailyStatus: string;
+  dailySentAt?: Date | string | null;
+  followUpDueAt?: Date | string | null;
+  followUpStatus: string;
+  followUpSentAt?: Date | string | null;
+  lastError?: string | null;
+  notes?: string | null;
+}) {
+  return pushRecordToGoogleSheet("outreach", enrollment.id, {
+    clientId: enrollment.clientId,
+    clientName: textVal(enrollment.clientName),
+    clientEmail: textVal(enrollment.clientEmail),
+    companyName: textVal(enrollment.companyName),
+    eligible: String(enrollment.eligible),
+    optedOut: String(enrollment.optedOut),
+    replied: String(enrollment.replied),
+    dailyStatus: enrollment.dailyStatus,
+    dailySentAt: isoText(enrollment.dailySentAt),
+    followUpDueAt: isoText(enrollment.followUpDueAt),
+    followUpStatus: enrollment.followUpStatus,
+    followUpSentAt: isoText(enrollment.followUpSentAt),
+    lastError: textVal(enrollment.lastError),
+    notes: textVal(enrollment.notes),
+    status: enrollment.optedOut ? "OPTED_OUT" : enrollment.eligible ? "ACTIVE" : "PAUSED",
+  });
+}
+
 export interface InboundWebhookPayload {
   eventId?: string;
   spreadsheetId?: string;
@@ -755,32 +861,74 @@ export async function pushAllSupabaseToGoogleSheet(
   if (!isSheetConfigured(sheetKey)) {
     throw new Error(`${SHEET_DEFINITIONS[sheetKey].label} is not configured.`);
   }
-  await ensureSheetInitialized(sheetKey, options.retry);
+  const init = await ensureSheetInitialized(sheetKey, options.retry);
+  const existing = await readAllSheetRecords(sheetKey, { includeDeleted: true, retry: options.retry });
   const rows = await loadSupabaseRecordsForSheetPush(sheetKey);
-  let pushed = 0;
-  let failed = 0;
-  const errors: string[] = [];
+
+  const def = SHEET_DEFINITIONS[sheetKey];
+  const now = new Date().toISOString();
+  const byId = new Map<string, SheetRecord>();
+  for (const rec of existing.records) {
+    if (rec.id) byId.set(rec.id, rec);
+  }
 
   for (const row of rows) {
-    const res = await pushRecordToGoogleSheet(sheetKey, row.id, row.data, { retry: options.retry });
-    if (res.synced) {
-      pushed += 1;
-    } else {
-      failed += 1;
-      if (res.error) errors.push(`${row.id}: ${res.error}`);
+    const prev = byId.get(row.id);
+    const merged: Record<string, string | number | undefined> = {};
+    for (const col of def.columns) {
+      if (col in row.data && row.data[col] !== undefined && row.data[col] !== null) {
+        merged[col] = String(row.data[col]);
+      } else if (prev && prev[col] !== undefined) {
+        merged[col] = prev[col];
+      } else {
+        merged[col] = "";
+      }
     }
+    merged.id = row.id;
+    merged.version = prev ? prev.version + 1 : 1;
+    merged.createdAt = prev?.createdAt || now;
+    merged.updatedAt = now;
+    merged.deletedAt = "";
+    merged.syncSource = "CRM";
+    merged.lastSyncedAt = now;
+    const finalRecord = merged as SheetRecord;
+    byId.set(row.id, finalRecord);
+    updateMirrorRecord(sheetKey, finalRecord);
+    rememberCrmPush(sheetKey, row.id, finalRecord);
   }
+
+  const allRecords = [...byId.values()];
+  const matrix: string[][] = [
+    [...def.columns],
+    ...allRecords.map((rec) =>
+      def.columns.map((col) => {
+        const val = rec[col];
+        return val === undefined || val === null ? "" : String(val);
+      }),
+    ),
+  ];
+
+  const lastCol = columnIndexToLetter(def.columns.length - 1);
+  const targetRange = `${escapeSheetTab(init.tabName)}!A1:${lastCol}${matrix.length}`;
+  await writeSheetValues(init.spreadsheetId, targetRange, matrix, options.retry);
+
+  await formatSheetProfessionally(
+    init.spreadsheetId,
+    init.tabName,
+    def.columns.length,
+    options.retry,
+  );
 
   recordSyncEvent({
     sheetKey,
     direction: "crm_to_sheet",
     action: "push_all",
-    status: failed > 0 ? "error" : "ok",
+    status: "ok",
     attempts: 1,
-    message: `Pushed ${pushed} Supabase record(s) to ${SHEET_DEFINITIONS[sheetKey].label}${failed ? ` (${failed} failed)` : ""}.`,
+    message: `Batch-pushed ${rows.length} Supabase record(s) to ${def.label} (${allRecords.length} total row(s)).`,
   });
 
-  return { sheetKey, pushed, failed, errors };
+  return { sheetKey, pushed: rows.length, failed: 0, errors: [] };
 }
 
 export async function resolveSyncConflict(
@@ -916,7 +1064,8 @@ export async function testSheetConnection(
 
 export async function testAllSheetConnections(options: { retry?: RetryOptions } = {}) {
   const results = await Promise.all(SHEET_KEYS.map((key) => testSheetConnection(key, options)));
-  const allConnected = results.every((r) => r.connected);
+  const configuredResults = results.filter((r) => r.configured);
+  const allConnected = configuredResults.length > 0 && configuredResults.every((r) => r.connected);
   return {
     ok: allConnected,
     testedAt: new Date().toISOString(),

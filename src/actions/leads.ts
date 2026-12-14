@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
-import { syncClientToSheet } from "@/lib/google-sheets";
+import { pushSoftDeleteToGoogleSheet, syncClientToSheet, syncLeadToSheet } from "@/lib/google-sheets";
 import { archiveLead, convertLeadToClient, createLead, updateLead } from "@/lib/services/leads";
 import { validationFailure } from "@/lib/validation/common";
 import { leadSchema } from "@/lib/validation/schemas";
@@ -16,6 +16,7 @@ export async function saveLeadAction(id: string | null, input: unknown): Promise
     const parsed = leadSchema.safeParse(input);
     if (!parsed.success) return validationFailure(parsed.error);
     const lead = id ? await updateLead(auth.user, id, parsed.data) : await createLead(auth.user, parsed.data);
+    await syncLeadToSheet(lead);
     revalidatePath("/dashboard/leads");
     revalidatePath(`/dashboard/leads/${lead.id}`);
     return { ok: true, id: lead.id, message: id ? "Lead updated." : "Lead created." };
@@ -29,6 +30,7 @@ export async function archiveLeadAction(id: string): Promise<ActionResult> {
     const auth = await authorize("leads.delete");
     if (!auth.ok) return auth;
     await archiveLead(auth.user, id);
+    await pushSoftDeleteToGoogleSheet("leads", id);
     revalidatePath("/dashboard/leads");
     return { ok: true, message: "Lead archived." };
   } catch (error) {

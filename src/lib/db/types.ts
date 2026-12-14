@@ -488,6 +488,79 @@ export interface NumberSequenceRow {
   value: number;
 }
 
+export type OutreachCampaignType = "DAILY" | "FOLLOWUP";
+export type OutreachDailyStatus = "PENDING" | "SENT" | "SKIPPED" | "OPTED_OUT";
+export type OutreachFollowUpStatus =
+  | "NOT_SCHEDULED"
+  | "SCHEDULED"
+  | "SENT"
+  | "STOPPED_REPLIED"
+  | "STOPPED_OPTED_OUT"
+  | "SKIPPED";
+export type OutreachLogStatus = "SENT" | "FAILED" | "SKIPPED" | "DRY_RUN";
+
+export interface OutreachCampaignRow {
+  id: string;
+  type: OutreachCampaignType;
+  name: string;
+  enabled: boolean;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  sendTime: string;
+  timezone: string;
+  dailyLimit: number;
+  followUpDelayDays: number;
+  lastRunAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OutreachEnrollmentRow {
+  id: string;
+  clientId: string | null;
+  client: ClientRow | null;
+  leadId: string | null;
+  lead: LeadRow | null;
+  eligible: boolean;
+  optedOut: boolean;
+  optedOutAt: Date | null;
+  replied: boolean;
+  repliedAt: Date | null;
+  dailyStatus: OutreachDailyStatus;
+  dailySentAt: Date | null;
+  followUpDueAt: Date | null;
+  followUpStatus: OutreachFollowUpStatus;
+  followUpSentAt: Date | null;
+  customFollowUpSubject: string | null;
+  customFollowUpBody: string | null;
+  lastError: string | null;
+  notes: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  logs: OutreachLogRow[];
+}
+
+export interface OutreachLogRow {
+  id: string;
+  enrollmentId: string | null;
+  enrollment: OutreachEnrollmentRow | null;
+  clientId: string | null;
+  client: ClientRow | null;
+  leadId: string | null;
+  lead: LeadRow | null;
+  recipientEmail: string;
+  recipientName: string;
+  campaignType: "DAILY" | "FOLLOWUP" | "TEST";
+  subject: string;
+  body: string;
+  status: OutreachLogStatus;
+  dedupeKey: string | null;
+  messageId: string | null;
+  error: string | null;
+  sentAt: Date;
+  createdAt: Date;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface ModelDelegate<TRow = Record<string, any>> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -548,6 +621,9 @@ export interface DbClient {
   activityLog: ModelDelegate<ActivityLogRow>;
   companySetting: ModelDelegate<CompanySettingRow>;
   numberSequence: ModelDelegate<NumberSequenceRow>;
+  outreachCampaign: ModelDelegate<OutreachCampaignRow>;
+  outreachEnrollment: ModelDelegate<OutreachEnrollmentRow>;
+  outreachLog: ModelDelegate<OutreachLogRow>;
   $queryRaw<T = unknown>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T>;
   $transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T>;
   $disconnect(): Promise<void>;
