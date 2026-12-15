@@ -4,6 +4,8 @@ import { ConfirmButton } from "@/components/layout/confirm-button";
 import { DataTable } from "@/components/layout/data-table";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
+import { SheetRefreshButton } from "@/components/layout/sheet-refresh-button";
+import { PasswordReveal } from "@/components/users/password-reveal";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/dates";
@@ -16,6 +18,8 @@ const statuses = [
   { value: "INACTIVE", label: "Inactive" },
   { value: "SUSPENDED", label: "Suspended" },
 ];
+
+export const dynamic = "force-dynamic";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
@@ -36,22 +40,36 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         description="Accounts, roles, and access."
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Users" }]}
         action={
-          can(user, "users.create") ? (
-            <Link href="/dashboard/users/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
-              Add user
-            </Link>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            <SheetRefreshButton sheet="users" label="Refresh from Sheet" />
+            {can(user, "users.create") ? (
+              <Link href="/dashboard/users/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+                Add user
+              </Link>
+            ) : null}
+          </div>
         }
       />
       <Filters q={q} status={status} statuses={statuses} />
       {items.length === 0 ? (
         <EmptyState title="No users" body="Create a user account to grant CRM access." />
       ) : (
-        <DataTable columns={["Name", "Email", "Phone", "Role", "Status", "Created", ""]}>
+        <DataTable
+          columns={
+            user.role === "SUPER_ADMIN"
+              ? ["Name", "Email", "Password", "Phone", "Role", "Status", "Created", ""]
+              : ["Name", "Email", "Phone", "Role", "Status", "Created", ""]
+          }
+        >
           {items.map((row) => (
             <tr key={row.id}>
               <td className="px-4 py-3 font-medium">{row.name}</td>
               <td className="px-4 py-3">{row.email}</td>
+              {user.role === "SUPER_ADMIN" ? (
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <PasswordReveal value={row.savedPassword} />
+                </td>
+              ) : null}
               <td className="px-4 py-3 whitespace-nowrap">{row.phone || "—"}</td>
               <td className="px-4 py-3">{row.role.name.replaceAll("_", " ")}</td>
               <td className="px-4 py-3">

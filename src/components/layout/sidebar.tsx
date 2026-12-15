@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { Bell, Loader2, LogOut, Menu, Search, Settings, X } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { Bell, ChevronDown, Loader2, LogOut, Menu, Search, Settings, X } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { canAny } from "@/lib/permissions/access";
 import type { CurrentUser } from "@/types/auth";
@@ -65,10 +65,21 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [signingOut, startSignOut] = useTransition();
   const [navIntent, setNavIntent] = useState<{ href: string; from: string } | null>(null);
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
   const navigatingTo = navIntent && navIntent.from === pathname ? navIntent.href : null;
+
+  const handleSignOut = () => {
+    setProfileMenuOpen(false);
+    setOpen(false);
+    startSignOut(() => {
+      void logoutAction();
+    });
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -76,9 +87,21 @@ export function AppShell({
         event.preventDefault();
         searchInputRef.current?.focus();
       }
+      if (event.key === "Escape") {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
   }, []);
 
   const visible = NAV.map((group) => ({
@@ -156,24 +179,25 @@ export function AppShell({
       </nav>
 
       <div className="border-t border-white/[0.08] p-3">
-        <div className="flex items-center gap-2.5 rounded-xl bg-white/[0.04] px-2.5 py-2.5 ring-1 ring-white/[0.06]">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-blue-500 to-emerald-400 text-xs font-bold text-white shadow-sm">
-            {userInitials}
+        <div className="rounded-xl bg-white/[0.04] p-2.5 ring-1 ring-white/[0.06]">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-blue-500 to-emerald-400 text-xs font-bold text-white shadow-sm">
+              {userInitials}
+            </div>
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="truncate text-[13px] font-semibold text-white">{user.name}</p>
+              <p className="truncate text-[11px] text-slate-400">{userRole}</p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1 leading-tight">
-            <p className="truncate text-[13px] font-semibold text-white">{user.name}</p>
-            <p className="truncate text-[11px] text-slate-400">{userRole}</p>
-          </div>
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              title="Log out"
-              aria-label="Log out"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </form>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={handleSignOut}
+            className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-rose-400/35 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-60"
+          >
+            {signingOut ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
+            <span>{signingOut ? "Signing out..." : "Sign out"}</span>
+          </button>
         </div>
       </div>
     </div>
@@ -261,11 +285,74 @@ export function AppShell({
                 <Settings className="h-[18px] w-[18px]" />
               </Link>
             ) : null}
-            <div className="ml-1 flex items-center gap-2.5 rounded-full border border-border/80 bg-slate-50/70 py-1 pr-3 pl-1">
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-blue-500 to-emerald-400 text-[11px] font-bold text-white">
-                {userInitials}
-              </div>
-              <span className="hidden text-xs font-semibold text-slate-700 md:inline">{user.name}</span>
+            <div ref={profileMenuRef} className="relative ml-1">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                onClick={() => setProfileMenuOpen((prev) => !prev)}
+                className={`flex items-center gap-2 rounded-full border py-1 pr-2.5 pl-1 transition ${
+                  profileMenuOpen
+                    ? "border-primary/40 bg-white shadow-sm ring-2 ring-primary/10"
+                    : "border-border/80 bg-slate-50/70 hover:border-slate-300 hover:bg-white"
+                }`}
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-blue-500 to-emerald-400 text-[11px] font-bold text-white">
+                  {userInitials}
+                </div>
+                <span className="hidden text-xs font-semibold text-slate-700 md:inline">{user.name}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${
+                    profileMenuOpen ? "rotate-180 text-slate-600" : ""
+                  }`}
+                />
+              </button>
+
+              {profileMenuOpen ? (
+                <div
+                  role="menu"
+                  aria-label="Account menu"
+                  className="absolute right-0 z-50 mt-2 w-60 origin-top-right rounded-2xl border border-border bg-white p-1.5 shadow-xl shadow-slate-900/10"
+                >
+                  <div className="border-b border-slate-100 px-3 py-2.5">
+                    <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
+                    <p className="truncate text-xs text-slate-500">{user.email}</p>
+                    <span className="mt-1.5 inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                      {userRole}
+                    </span>
+                  </div>
+
+                  <div className="py-1">
+                    {canSettings ? (
+                      <Link
+                        href="/dashboard/settings"
+                        prefetch={false}
+                        role="menuitem"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                      >
+                        <Settings className="h-4 w-4 text-slate-400" />
+                        <span>Account Settings</span>
+                      </Link>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={signingOut}
+                      onClick={handleSignOut}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-60"
+                    >
+                      {signingOut ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <LogOut className="h-4 w-4" />
+                      )}
+                      <span>{signingOut ? "Signing out..." : "Sign out"}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
         </header>

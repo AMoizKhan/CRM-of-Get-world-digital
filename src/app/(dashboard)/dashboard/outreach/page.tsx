@@ -7,6 +7,8 @@ import { canAny } from "@/lib/permissions/access";
 import { getOutreachWorkspace } from "@/lib/services/outreach";
 import { one } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
+
 export default async function OutreachPage({
   searchParams,
 }: {

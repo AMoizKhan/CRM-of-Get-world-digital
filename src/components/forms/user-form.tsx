@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, ShieldCheck } from "lucide-react";
+import { Check, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "@/components/ui/toaster";
 import { toastFailure } from "@/lib/ui/toast-result";
 import { saveTeamMemberAction, saveUserAction } from "@/actions/users";
@@ -19,6 +19,7 @@ const empty: UserInput = {
   joiningDate: "",
   roleId: "",
   status: "ACTIVE",
+  passwordMode: "manual",
   password: "",
   allowedModules: [],
 };
@@ -154,15 +155,78 @@ export function UserForm({
               </Select>
             </Field>
           ) : null}
-          <Field label={id ? "New password (optional)" : "Password"} required={!id} error={errors.password?.[0]}>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              placeholder="Minimum 4 characters"
-              value={values.password}
-              onChange={(event) => set("password", event.target.value)}
-            />
-          </Field>
+          {!id ? (
+            <div className="md:col-span-2 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Password &amp; Welcome Email</p>
+                <p className="text-xs text-muted">
+                  Choose whether to set the password yourself or email a setup link so the user creates their own password. Credentials stay synced to your Google Sheet.
+                </p>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setValues((c) => ({ ...c, passwordMode: "manual" }))}
+                  className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                    (values.passwordMode || "manual") === "manual"
+                      ? "border-primary bg-white ring-2 ring-primary/15"
+                      : "border-slate-200 bg-white/70 hover:border-slate-300"
+                  }`}
+                >
+                  <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">Set Password Manually</div>
+                    <div className="text-[11px] text-slate-500">
+                      Set password now &amp; email login credentials to the user.
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setValues((c) => ({ ...c, passwordMode: "invite", password: "" }))}
+                  className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                    values.passwordMode === "invite"
+                      ? "border-primary bg-white ring-2 ring-primary/15"
+                      : "border-slate-200 bg-white/70 hover:border-slate-300"
+                  }`}
+                >
+                  <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">Email Password Setup Link</div>
+                    <div className="text-[11px] text-slate-500">
+                      User receives an email to create their own password (auto-saved to Sheet).
+                    </div>
+                  </div>
+                </button>
+              </div>
+              {(values.passwordMode || "manual") === "manual" ? (
+                <Field label="Password" required error={errors.password?.[0]}>
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Minimum 4 characters"
+                    value={values.password}
+                    onChange={(event) => set("password", event.target.value)}
+                  />
+                </Field>
+              ) : (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
+                  An email with a secure 72-hour <strong>Set Your Password</strong> link will be sent to{" "}
+                  <strong>{values.email || "the user's email"}</strong>. As soon as they set their password, it will be saved in the Credentials Google Sheet.
+                </div>
+              )}
+            </div>
+          ) : (
+            <Field label="New password (optional)" error={errors.password?.[0]}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                placeholder="Minimum 4 characters (leave blank to keep current)"
+                value={values.password}
+                onChange={(event) => set("password", event.target.value)}
+              />
+            </Field>
+          )}
         </div>
       </section>
 

@@ -206,7 +206,7 @@ export async function ensureSheetInitialized(
 
 export async function readAllSheetRecords(
   key: SheetKey,
-  options: { includeDeleted?: boolean; retry?: RetryOptions } = {},
+  options: { includeDeleted?: boolean; includeMissingId?: boolean; retry?: RetryOptions } = {},
 ): Promise<{ records: SheetRecord[]; attempts: number }> {
   const spreadsheetId = requireSpreadsheetId(key);
   const { values, attempts } = await readSheetValues(spreadsheetId, fullRange(key), options.retry);
@@ -222,7 +222,12 @@ export async function readAllSheetRecords(
 
   for (let i = 1; i < values.length; i += 1) {
     const parsed = parseRow(key, headers, values[i], i + 1);
-    if (!parsed || !parsed.id) continue;
+    if (!parsed) continue;
+    if (!parsed.id) {
+      if (!options.includeMissingId) continue;
+      all.push(parsed);
+      continue;
+    }
     if (seenIds.has(parsed.id)) continue;
     seenIds.add(parsed.id);
     all.push(parsed);

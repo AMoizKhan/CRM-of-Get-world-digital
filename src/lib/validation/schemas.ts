@@ -152,6 +152,7 @@ export const userSchema = z.object({
   joiningDate: optionalDate,
   roleId: idSchema,
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]),
+  passwordMode: z.enum(["manual", "invite"]).optional(),
   password: z.string().max(200).optional().or(z.literal("")),
   allowedModules: z.array(z.string()).optional(),
 });

@@ -10,7 +10,8 @@ import { clientIp, createSession, destroySession, getCurrentUser, safeNextPath }
 import { hashToken, newToken } from "@/lib/auth/tokens";
 import { validationFailure } from "@/lib/validation/common";
 import { forgotSchema, loginSchema, resetSchema } from "@/lib/validation/schemas";
-import { sendMail } from "@/lib/email";
+import { resolveAppOriginFromHeaders, sendPasswordResetEmail } from "@/lib/auth/account-emails";
+import { pushAllSupabaseToGoogleSheet } from "@/lib/google-sheets";
 import type { ActionResult } from "@/types/auth";
 
 export async function loginAction(input: unknown): Promise<ActionResult> {
@@ -77,7 +78,9 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
 export async function logoutAction() {
   const user = await getCurrentUser();
   if (user) {
-    await logActivity({ userId: user.id, action: "user.logout", entityType: "User", entityId: user.id });
+    await logActivity({ userId: user.id, action: "user.logout", entityType: "User", entityId: user.id }).catch(
+      () => undefined,
+    );
   }
   await destroySession();
   redirect("/login");
@@ -97,6 +100,7 @@ export async function forgotPasswordAction(input: unknown): Promise<ActionResult
       where: { email },
       select: {
         id: true,
+        name: true,
         email: true,
         passwordHash: true,
         status: true,
@@ -118,19 +122,25 @@ export async function forgotPasswordAction(input: unknown): Promise<ActionResult
           expiresAt: new Date(Date.now() + 60 * 60 * 1000),
         },
       });
-      const origin = process.env.APP_URL || headerStore.get("origin") || "http://localhost:3000";
-      const link = `${origin}/reset-password?token=${token}`;
-      await sendMail({
-        to: user.email,
-        subject: "Reset your GetWorld Digital CRM password",
-        text: `Use this link within 1 hour to choose a new password:\n\n${link}\n\nIf you did not ask for this, you can ignore the email.`,
+      const origin = resolveAppOriginFromHeaders(headerStore);
+      const link = `${origin}/reset-password?token=${encodeURIComponent(token)}`;
+      const delivery = await sendPasswordResetEmail({
+        toEmail: user.email,
+        name: user.name,
+        resetLink: link,
       });
+      if (!delivery.sent) {
+        return {
+          ok: false,
+          error: delivery.reason || "Could not send password reset email. Check SMTP settings.",
+        };
+      }
       if (process.env.NODE_ENV !== "production" && !process.env.SMTP_HOST) {
         console.info(`Password reset link for ${user.email}: ${link}`);
       }
     }
 
-    return { ok: true, message: "If an account exists for that email, password reset instructions have been sent." };
+    return { ok: true, message: "If an account exists for that email, a password reset link has been sent." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }
@@ -153,13 +163,22 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult>
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: record.userId },
-        data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+        data: {
+          passwordHash,
+          savedPassword: parsed.data.password,
+          mustChangePassword: false,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
       });
       await tx.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: new Date() } });
       await tx.userSession.deleteMany({ where: { userId: record.userId } });
     });
+    await pushAllSupabaseToGoogleSheet("users", {
+      passwordOverrides: { [record.userId]: parsed.data.password },
+    }).catch(() => undefined);
     await logActivity({ userId: record.userId, action: "user.password_reset", entityType: "User", entityId: record.userId });
-    return { ok: true, message: "Password updated. You can sign in now." };
+    return { ok: true, message: "Password saved. You can sign in now." };
   } catch (error) {
     return { ok: false, error: safeError(error) };
   }

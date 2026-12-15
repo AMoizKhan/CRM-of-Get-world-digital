@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { authorize, authorizeAny } from "@/lib/auth/session";
 import { safeError } from "@/lib/activity";
 import { saveUpload } from "@/lib/files";
-import { syncCompanyToSheet } from "@/lib/google-sheets";
+import { pushAllSupabaseToGoogleSheet, syncCompanyToSheet } from "@/lib/google-sheets";
 import { changeOwnPassword, saveCompanyProfile, saveOwnPreferences } from "@/lib/services/settings";
 import { validationFailure } from "@/lib/validation/common";
 import { companySchema, passwordChangeSchema, preferenceSchema } from "@/lib/validation/schemas";
@@ -52,6 +52,9 @@ export async function changePasswordAction(input: unknown): Promise<ActionResult
     const parsed = passwordChangeSchema.safeParse(input);
     if (!parsed.success) return validationFailure(parsed.error);
     await changeOwnPassword(auth.user, parsed.data.currentPassword, parsed.data.newPassword);
+    await pushAllSupabaseToGoogleSheet("users", {
+      passwordOverrides: { [auth.user.id]: parsed.data.newPassword },
+    }).catch(() => undefined);
     return { ok: true, message: "Password updated. Other sessions were signed out." };
   } catch (error) {
     return { ok: false, error: safeError(error) };

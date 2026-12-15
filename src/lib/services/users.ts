@@ -1,6 +1,8 @@
 import "server-only";
+import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
 import { hashPassword, passwordError } from "@/lib/auth/password";
+import { hashToken, newToken } from "@/lib/auth/tokens";
 import { logActivity } from "@/lib/activity";
 import { can, canDeactivateUser, roleChangeError } from "@/lib/permissions/access";
 import { PERMISSION_MODULES, VALID_MODULE_KEYS, modulesFromPermissions } from "@/lib/permissions/catalog";
@@ -14,6 +16,7 @@ const profileSelect = {
   id: true,
   name: true,
   email: true,
+  savedPassword: true,
   phone: true,
   designation: true,
   department: true,
@@ -234,9 +237,13 @@ export async function createUserAccount(
 ) {
   if (mode === "team" && !can(actor, "team.create")) throw new Error("You do not have permission to do that.");
   if (mode === "users" && !can(actor, "users.create")) throw new Error("You do not have permission to do that.");
-  const password = input.password?.trim() || "";
-  const policy = passwordError(password);
-  if (policy) throw new Error(policy);
+
+  const passwordMode: "manual" | "invite" = input.passwordMode === "invite" ? "invite" : "manual";
+  const manualPassword = input.password?.trim() || "";
+  if (passwordMode === "manual") {
+    const policy = passwordError(manualPassword);
+    if (policy) throw new Error(policy);
+  }
 
   const nextRole = await prisma.role.findUnique({ where: { id: input.roleId }, select: { name: true } });
   if (!nextRole) throw new Error("Role not found.");
@@ -247,24 +254,41 @@ export async function createUserAccount(
   const existing = await prisma.user.findUnique({ where: { email: userData(input).email }, select: { id: true } });
   if (existing) throw new Error("That email is already in use.");
 
-  const passwordHash = await hashPassword(password);
+  const rawInitialSecret =
+    passwordMode === "invite" ? randomBytes(24).toString("hex") : manualPassword;
+  const passwordHash = await hashPassword(rawInitialSecret);
   const allowedModules = sanitizeAllowedModules(actor, nextRole.name, input.allowedModules);
   const created = await prisma.user.create({
     data: {
       ...userData(input),
       passwordHash,
+      savedPassword: passwordMode === "invite" ? "Pending (Invite Sent)" : manualPassword,
+      mustChangePassword: passwordMode === "invite",
       ...(allowedModules !== undefined ? { allowedModules } : {}),
     },
     select: { id: true, name: true, email: true },
   });
+
+  let setupToken: string | null = null;
+  if (passwordMode === "invite") {
+    setupToken = newToken();
+    await prisma.passwordResetToken.create({
+      data: {
+        userId: created.id,
+        tokenHash: hashToken(setupToken),
+        expiresAt: new Date(Date.now() + 72 * 60 * 60 * 1000),
+      },
+    });
+  }
+
   await logActivity({
     userId: actor.id,
     action: "user.created",
     entityType: "User",
     entityId: created.id,
-    metadata: { name: created.name, email: created.email },
+    metadata: { name: created.name, email: created.email, passwordMode },
   });
-  return created;
+  return { ...created, roleName: nextRole.name, setupToken, passwordMode };
 }
 
 export async function updateUserAccount(
@@ -307,7 +331,7 @@ export async function updateUserAccount(
     data: {
       ...userData(input),
       ...(allowedModules !== undefined ? { allowedModules } : {}),
-      ...(passwordHash ? { passwordHash, mustChangePassword: false } : {}),
+      ...(passwordHash ? { passwordHash, savedPassword: password, mustChangePassword: false } : {}),
     },
     select: { id: true, name: true },
   });
@@ -344,7 +368,7 @@ export async function deactivateUser(actor: CurrentUser, id: string) {
   if (target.status === "INACTIVE") return;
   await prisma.user.update({
     where: { id },
-    data: { status: "INACTIVE", deletedAt: new Date() },
+    data: { status: "INACTIVE", deletedAt: null },
   });
   await prisma.userSession.deleteMany({ where: { userId: id } });
   await logActivity({

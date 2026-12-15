@@ -78,6 +78,7 @@ export interface UserRow {
   name: string;
   email: string;
   passwordHash: string;
+  savedPassword: string | null;
   phone: string | null;
   designation: string | null;
   department: string | null;

@@ -5,6 +5,7 @@ import { DataTable } from "@/components/layout/data-table";
 import { ImportButton } from "@/components/layout/import-button";
 import { EmptyState, Filters, Forbidden, Pagination } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
+import { SheetRefreshButton } from "@/components/layout/sheet-refresh-button";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/dates";
@@ -18,6 +19,8 @@ const statuses = [
   { value: "PROSPECT", label: "Prospect" },
   { value: "ARCHIVED", label: "Archived" },
 ];
+
+export const dynamic = "force-dynamic";
 
 export default async function ClientsPage({
   searchParams,
@@ -42,14 +45,17 @@ export default async function ClientsPage({
         description="Companies and people GetWorld Digital works with."
         crumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Clients" }]}
         action={
-          can(user, "clients.create") ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <ImportButton module="clients" label="Clients" />
-              <Link href="/dashboard/clients/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
-                Add client
-              </Link>
-            </div>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            <SheetRefreshButton sheet="clients" label="Refresh from Sheet" />
+            {can(user, "clients.create") ? (
+              <>
+                <ImportButton module="clients" label="Clients" />
+                <Link href="/dashboard/clients/new" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white">
+                  Add client
+                </Link>
+              </>
+            ) : null}
+          </div>
         }
       />
       <Filters q={q} status={status} statuses={statuses} />

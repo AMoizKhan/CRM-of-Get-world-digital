@@ -29,8 +29,18 @@ import {
   writeBackRowMetadata,
 } from "./repository";
 import {
+  deleteLeadInDriveExcel,
+  detectDriveExcelFile,
+  pullDriveExcelLeadsToSupabase,
+  pushAllSupabaseLeadsToDriveExcel,
+  testDriveExcelLeadsConnection,
+  upsertLeadInDriveExcel,
+} from "./drive-xlsx";
+import {
   applySheetRecordToSupabase,
+  computeIncomingRecordFingerprint,
   isSupabaseDbConfigured,
+  loadExistingFieldFingerprints,
   loadSupabaseRecordsForSheetPush,
 } from "./supabase-bridge";
 import {
@@ -178,6 +188,16 @@ export async function pushSoftDeleteToGoogleSheet(
   }
 
   try {
+    if (sheetKey === "leads" && !options.retry?.fetchImpl) {
+      const spreadsheetId = getSpreadsheetId("leads");
+      if (spreadsheetId) {
+        const probe = await detectDriveExcelFile(spreadsheetId);
+        if (probe.isExcel) {
+          await deleteLeadInDriveExcel(spreadsheetId, getSheetTabName("leads"), recordId);
+          return { synced: true, sheetKey, recordId, action: "soft_deleted" };
+        }
+      }
+    }
     await softDeleteSheetRecord(sheetKey, recordId, {
       syncSource: "CRM",
       retry: options.retry,
@@ -418,6 +438,21 @@ export async function syncLeadToSheet(lead: {
   notes?: string | null;
   convertedAt?: Date | string | null;
 }) {
+  if (isSheetConfigured("leads")) {
+    const spreadsheetId = getSpreadsheetId("leads");
+    if (spreadsheetId) {
+      const probe = await detectDriveExcelFile(spreadsheetId);
+      if (probe.isExcel) {
+        try {
+          await upsertLeadInDriveExcel(spreadsheetId, getSheetTabName("leads"), lead);
+          return { synced: true, sheetKey: "leads" as const, recordId: lead.id, action: "updated" as const };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return { synced: false, sheetKey: "leads" as const, recordId: lead.id, error: message };
+        }
+      }
+    }
+  }
   return pushRecordToGoogleSheet("leads", lead.id, {
     name: lead.name,
     company: textVal(lead.company),
@@ -438,6 +473,7 @@ export async function syncUserToSheet(account: {
   id: string;
   name: string;
   email: string;
+  password?: string | null;
   phone?: string | null;
   roleName?: string | null;
   designation?: string | null;
@@ -450,6 +486,7 @@ export async function syncUserToSheet(account: {
   return pushRecordToGoogleSheet("users", account.id, {
     name: account.name,
     email: account.email,
+    ...(account.password !== undefined && account.password !== null ? { password: account.password } : {}),
     phone: textVal(account.phone),
     role: textVal(account.roleName).replaceAll("_", " "),
     designation: textVal(account.designation),
@@ -779,7 +816,7 @@ export async function processSheetWebhookEvent(
 
 export async function pullSheetFromGoogle(
   sheetKey: SheetKey,
-  options: { retry?: RetryOptions; persistToDb?: boolean } = {},
+  options: { retry?: RetryOptions; persistToDb?: boolean; forceSheetWins?: boolean } = {},
 ): Promise<{
   sheetKey: SheetKey;
   recordCount: number;
@@ -790,13 +827,27 @@ export async function pullSheetFromGoogle(
   skipped: number;
   attempts: number;
 }> {
+  const shouldPersist = options.persistToDb ?? isSupabaseDbConfigured();
+
+  if (sheetKey === "leads" && shouldPersist && !options.retry?.fetchImpl) {
+    const spreadsheetId = getSpreadsheetId("leads");
+    if (spreadsheetId) {
+      const probe = await detectDriveExcelFile(spreadsheetId);
+      if (probe.isExcel) {
+        const res = await pullDriveExcelLeadsToSupabase(spreadsheetId, getSheetTabName("leads"));
+        safeRevalidate(SHEET_DEFINITIONS.leads.revalidatePaths);
+        return res;
+      }
+    }
+  }
+
   const init = await ensureSheetInitialized(sheetKey, options.retry);
   const { records, attempts } = await readAllSheetRecords(sheetKey, {
     includeDeleted: true,
+    includeMissingId: true,
     retry: options.retry,
   });
 
-  const shouldPersist = options.persistToDb ?? isSupabaseDbConfigured();
   let created = 0;
   let updated = 0;
   let softDeleted = 0;
@@ -804,13 +855,49 @@ export async function pullSheetFromGoogle(
   let skipped = 0;
 
   if (shouldPersist) {
+    const existingFingerprints = await loadExistingFieldFingerprints(sheetKey);
+    const nowIso = new Date().toISOString();
+
     for (const record of records) {
-      const outcome = await applySheetRecordToSupabase(sheetKey, record);
-      if (outcome.action === "created") created += 1;
-      else if (outcome.action === "updated") updated += 1;
-      else if (outcome.action === "soft_deleted") softDeleted += 1;
-      else if (outcome.action === "skipped") skipped += 1;
-      else if (outcome.action === "conflict") {
+      const wasMissingId = !record.id;
+      if (wasMissingId) {
+        record.id = `${SHEET_DEFINITIONS[sheetKey].idPrefix}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+        record.version = 1;
+        record.createdAt = record.createdAt || nowIso;
+        record.updatedAt = record.updatedAt || nowIso;
+        record.syncSource = "GOOGLE_SHEETS";
+        record.lastSyncedAt = nowIso;
+      }
+
+      // Fast-path: skip unchanged rows in memory (0 DB queries!)
+      if (!wasMissingId && existingFingerprints && existingFingerprints.has(record.id)) {
+        const incomingFp = computeIncomingRecordFingerprint(sheetKey, record);
+        if (incomingFp && existingFingerprints.get(record.id) === incomingFp) {
+          skipped += 1;
+          continue;
+        }
+      }
+
+      const outcome = await applySheetRecordToSupabase(sheetKey, record, {
+        // When explicitly refreshing from Sheet (or when a human manually added/edited without updatedAt),
+        // apply their Google Sheet change directly into Supabase CRM.
+        forceOverwrite: Boolean(options.forceSheetWins) || wasMissingId || !record.updatedAt,
+      });
+
+      if (outcome.action === "created") {
+        created += 1;
+        if (wasMissingId && record.rowNumber) {
+          record.id = outcome.recordId || record.id;
+          await writeBackRowMetadata(sheetKey, record.rowNumber, record, options.retry).catch(() => undefined);
+          updateMirrorRecord(sheetKey, record);
+        }
+      } else if (outcome.action === "updated") {
+        updated += 1;
+      } else if (outcome.action === "soft_deleted") {
+        softDeleted += 1;
+      } else if (outcome.action === "skipped") {
+        skipped += 1;
+      } else if (outcome.action === "conflict") {
         conflicts += 1;
         const sheetMap: Record<string, string> = {};
         for (const col of SHEET_DEFINITIONS[sheetKey].columns) {
@@ -856,10 +943,19 @@ export async function pullSheetFromGoogle(
 
 export async function pushAllSupabaseToGoogleSheet(
   sheetKey: SheetKey,
-  options: { retry?: RetryOptions } = {},
+  options: { retry?: RetryOptions; passwordOverrides?: Record<string, string> } = {},
 ): Promise<{ sheetKey: SheetKey; pushed: number; failed: number; errors: string[] }> {
   if (!isSheetConfigured(sheetKey)) {
     throw new Error(`${SHEET_DEFINITIONS[sheetKey].label} is not configured.`);
+  }
+  if (sheetKey === "leads" && !options.retry?.fetchImpl) {
+    const spreadsheetId = getSpreadsheetId("leads");
+    if (spreadsheetId) {
+      const probe = await detectDriveExcelFile(spreadsheetId);
+      if (probe.isExcel) {
+        return pushAllSupabaseLeadsToDriveExcel(spreadsheetId, getSheetTabName("leads"));
+      }
+    }
   }
   const init = await ensureSheetInitialized(sheetKey, options.retry);
   const existing = await readAllSheetRecords(sheetKey, { includeDeleted: true, retry: options.retry });
@@ -871,6 +967,9 @@ export async function pushAllSupabaseToGoogleSheet(
   for (const rec of existing.records) {
     if (rec.id) byId.set(rec.id, rec);
   }
+
+  const orderedRecords: SheetRecord[] = [];
+  const pushedIds = new Set<string>();
 
   for (const row of rows) {
     const prev = byId.get(row.id);
@@ -885,19 +984,36 @@ export async function pushAllSupabaseToGoogleSheet(
       }
     }
     merged.id = row.id;
+    if (sheetKey === "users") {
+      const override = options.passwordOverrides?.[row.id];
+      if (override !== undefined) {
+        merged.password = override;
+      } else if (String(merged.password || "").trim() === "" && prev?.password !== undefined && String(prev.password).trim() !== "") {
+        merged.password = String(prev.password);
+      }
+    }
     merged.version = prev ? prev.version + 1 : 1;
     merged.createdAt = prev?.createdAt || now;
     merged.updatedAt = now;
-    merged.deletedAt = "";
+    merged.deletedAt =
+      "deletedAt" in row.data && row.data.deletedAt !== undefined && row.data.deletedAt !== null
+        ? String(row.data.deletedAt)
+        : "";
     merged.syncSource = "CRM";
     merged.lastSyncedAt = now;
     const finalRecord = merged as SheetRecord;
     byId.set(row.id, finalRecord);
+    pushedIds.add(row.id);
+    orderedRecords.push(finalRecord);
     updateMirrorRecord(sheetKey, finalRecord);
     rememberCrmPush(sheetKey, row.id, finalRecord);
   }
 
-  const allRecords = [...byId.values()];
+  for (const [id, rec] of byId.entries()) {
+    if (!pushedIds.has(id)) orderedRecords.push(rec);
+  }
+
+  const allRecords = orderedRecords;
   const matrix: string[][] = [
     [...def.columns],
     ...allRecords.map((rec) =>
@@ -916,7 +1032,20 @@ export async function pushAllSupabaseToGoogleSheet(
     init.spreadsheetId,
     init.tabName,
     def.columns.length,
-    options.retry,
+    sheetKey === "users"
+      ? {
+          ...options.retry,
+          makeFirstTab: true,
+          rowCount: allRecords.length,
+          hideIdColumn: true,
+          hideTrailingColumnsFrom: 12,
+          roleColumnIndex: 5,
+          statusColumnIndex: 8,
+        }
+      : {
+          ...options.retry,
+          rowCount: allRecords.length,
+        },
   );
 
   recordSyncEvent({
@@ -1015,6 +1144,12 @@ export async function testSheetConnection(
 
   const spreadsheetId = getSpreadsheetId(sheetKey)!;
   try {
+    if (sheetKey === "leads" && !options.retry?.fetchImpl) {
+      const probe = await detectDriveExcelFile(spreadsheetId);
+      if (probe.isExcel) {
+        return await testDriveExcelLeadsConnection(spreadsheetId, tabName);
+      }
+    }
     const meta = await getSpreadsheetMetadata(spreadsheetId, options.retry);
     const init = await ensureSheetInitialized(sheetKey, options.retry);
     const read = await readAllSheetRecords(sheetKey, { includeDeleted: false, retry: options.retry });

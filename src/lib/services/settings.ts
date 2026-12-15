@@ -67,7 +67,7 @@ export async function changeOwnPassword(user: CurrentUser, currentPassword: stri
   const passwordHash = await hashPassword(newPassword);
   await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash, mustChangePassword: false },
+    data: { passwordHash, savedPassword: newPassword, mustChangePassword: false },
   });
 
   const jar = await cookies();

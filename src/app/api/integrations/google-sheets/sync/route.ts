@@ -20,6 +20,7 @@ export async function POST(request: Request) {
   let body: {
     action?: "pull" | "push" | "resolve_conflict";
     sheet?: string;
+    forceSheetWins?: boolean;
     conflictId?: string;
     resolution?: "crm_wins" | "sheet_wins" | "dismissed";
   };
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
       const result =
         body.action === "push"
           ? await pushAllSupabaseToGoogleSheet(body.sheet)
-          : await pullSheetFromGoogle(body.sheet);
+          : await pullSheetFromGoogle(body.sheet, { forceSheetWins: Boolean(body.forceSheetWins) });
       return NextResponse.json({ ok: true, result });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Sync failed.";
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
       const res =
         body.action === "push"
           ? await pushAllSupabaseToGoogleSheet(key)
-          : await pullSheetFromGoogle(key);
+          : await pullSheetFromGoogle(key, { forceSheetWins: Boolean(body.forceSheetWins) });
       results.push({ ok: true, ...res });
     } catch (error) {
       results.push({

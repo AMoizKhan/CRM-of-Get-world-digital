@@ -4,6 +4,7 @@ import { activateUserAction, deactivateUserAction, deleteUserAction } from "@/ac
 import { ConfirmButton } from "@/components/layout/confirm-button";
 import { Forbidden } from "@/components/layout/list-controls";
 import { PageHeader } from "@/components/layout/page-header";
+import { PasswordReveal } from "@/components/users/password-reveal";
 import { StatusBadge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate } from "@/lib/dates";
@@ -57,6 +58,14 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           </div>
           <dl className="grid gap-2 text-sm md:grid-cols-2">
             <Row label="Role" value={account.role.name.replaceAll("_", " ")} />
+            {user.role === "SUPER_ADMIN" ? (
+              <div className="flex items-center justify-between gap-4 border-b border-border/60 py-2">
+                <dt className="text-muted">Password</dt>
+                <dd>
+                  <PasswordReveal value={account.savedPassword} />
+                </dd>
+              </div>
+            ) : null}
             <Row label="Phone" value={account.phone} />
             <Row label="Department" value={account.department} />
             <Row label="Designation" value={account.designation} />

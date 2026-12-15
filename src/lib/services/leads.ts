@@ -70,6 +70,29 @@ export async function listLeads(user: CurrentUser, query: { q?: string; status?:
   return { items, total };
 }
 
+export async function listAllLeads(user: CurrentUser) {
+  if (!can(user, "leads.read")) throw new Error("You do not have permission to do that.");
+  return prisma.lead.findMany({
+    where: { deletedAt: null },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      company: true,
+      email: true,
+      phone: true,
+      source: true,
+      status: true,
+      estimatedBudget: true,
+      nextFollowUp: true,
+      notes: true,
+      convertedClientId: true,
+      createdAt: true,
+      assignedUser: { select: { id: true, name: true } },
+    },
+  });
+}
+
 export async function getLead(user: CurrentUser, id: string) {
   if (!can(user, "leads.read")) throw new Error("You do not have permission to do that.");
   return prisma.lead.findFirst({

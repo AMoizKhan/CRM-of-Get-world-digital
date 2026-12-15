@@ -875,6 +875,7 @@ ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_userId_fkey" FOREIGN KEY (
 -- 20261213113000_user_allowed_modules
 -- AlterTable
 ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "allowedModules" JSONB;
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "savedPassword" TEXT;
 
 
 

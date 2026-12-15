@@ -125,6 +125,7 @@ export const SHEET_DEFINITIONS: Record<SheetKey, SheetDefinition> = {
       "id",
       "name",
       "email",
+      "password",
       "phone",
       "role",
       "designation",

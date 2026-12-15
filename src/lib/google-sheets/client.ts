@@ -388,101 +388,316 @@ export async function formatSheetProfessionally(
   spreadsheetId: string,
   tabName: string,
   columnCount: number,
-  options?: RetryOptions,
+  options?: RetryOptions & {
+    makeFirstTab?: boolean;
+    rowCount?: number;
+    hideTrailingColumnsFrom?: number;
+    hideIdColumn?: boolean;
+    roleColumnIndex?: number;
+    statusColumnIndex?: number;
+  },
 ): Promise<void> {
   try {
     const meta = await getSpreadsheetMetadata(spreadsheetId, options);
-    const sheet = meta.data.sheets.find((s) => s.properties.title === tabName);
+    const sheet = meta.data.sheets?.find((s) => s.properties.title === tabName);
     if (!sheet) return;
     const sheetId = sheet.properties.sheetId;
+    const dataEndRow = Math.max(2, (options?.rowCount ?? 100) + 1);
+
+    const borderStyle = {
+      style: "SOLID",
+      width: 1,
+      color: { red: 0.886, green: 0.91, blue: 0.941 },
+    };
+
+    const requests: Record<string, unknown>[] = [
+      {
+        updateSheetProperties: {
+          properties: {
+            sheetId,
+            gridProperties: { frozenRowCount: 1 },
+            ...(options?.makeFirstTab ? { index: 0 } : {}),
+          },
+          fields: options?.makeFirstTab
+            ? "gridProperties.frozenRowCount,index"
+            : "gridProperties.frozenRowCount",
+        },
+      },
+      {
+        repeatCell: {
+          range: {
+            sheetId,
+            startRowIndex: 0,
+            endRowIndex: 1,
+            startColumnIndex: 0,
+            endColumnIndex: columnCount,
+          },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: { red: 0.063, green: 0.09, blue: 0.169 },
+              horizontalAlignment: "LEFT",
+              verticalAlignment: "MIDDLE",
+              textFormat: {
+                foregroundColor: { red: 1, green: 1, blue: 1 },
+                fontSize: 10,
+                bold: true,
+              },
+            },
+          },
+          fields:
+            "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+        },
+      },
+      {
+        updateDimensionProperties: {
+          range: {
+            sheetId,
+            dimension: "ROWS",
+            startIndex: 0,
+            endIndex: 1,
+          },
+          properties: { pixelSize: 38 },
+          fields: "pixelSize",
+        },
+      },
+      {
+        updateDimensionProperties: {
+          range: {
+            sheetId,
+            dimension: "ROWS",
+            startIndex: 1,
+            endIndex: dataEndRow,
+          },
+          properties: { pixelSize: 30 },
+          fields: "pixelSize",
+        },
+      },
+      {
+        repeatCell: {
+          range: {
+            sheetId,
+            startRowIndex: 1,
+            endRowIndex: dataEndRow,
+            startColumnIndex: 0,
+            endColumnIndex: columnCount,
+          },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: { red: 1, green: 1, blue: 1 },
+              verticalAlignment: "MIDDLE",
+              wrapStrategy: "WRAP",
+              textFormat: {
+                foregroundColor: { red: 0.059, green: 0.09, blue: 0.165 },
+                fontSize: 10,
+              },
+            },
+          },
+          fields:
+            "userEnteredFormat(backgroundColor,verticalAlignment,wrapStrategy,textFormat)",
+        },
+      },
+      {
+        updateBorders: {
+          range: {
+            sheetId,
+            startRowIndex: 0,
+            endRowIndex: dataEndRow,
+            startColumnIndex: 0,
+            endColumnIndex: columnCount,
+          },
+          top: borderStyle,
+          bottom: borderStyle,
+          left: borderStyle,
+          right: borderStyle,
+          innerHorizontal: borderStyle,
+          innerVertical: borderStyle,
+        },
+      },
+      {
+        setBasicFilter: {
+          filter: {
+            range: {
+              sheetId,
+              startRowIndex: 0,
+              endRowIndex: dataEndRow,
+              startColumnIndex: 0,
+              endColumnIndex: columnCount,
+            },
+          },
+        },
+      },
+      {
+        autoResizeDimensions: {
+          dimensions: {
+            sheetId,
+            dimension: "COLUMNS",
+            startIndex: 0,
+            endIndex: columnCount,
+          },
+        },
+      },
+    ];
+
+    for (let r = 2; r < dataEndRow; r += 2) {
+      requests.push({
+        repeatCell: {
+          range: {
+            sheetId,
+            startRowIndex: r,
+            endRowIndex: r + 1,
+            startColumnIndex: 0,
+            endColumnIndex: columnCount,
+          },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: { red: 0.973, green: 0.98, blue: 0.988 },
+            },
+          },
+          fields: "userEnteredFormat.backgroundColor",
+        },
+      });
+    }
+
+    if (options?.roleColumnIndex !== undefined) {
+      const col = options.roleColumnIndex;
+      const roleRules = [
+        {
+          text: "SUPER ADMIN",
+          bg: { red: 0.933, green: 0.949, blue: 1 },
+          fg: { red: 0.216, green: 0.188, blue: 0.639 },
+        },
+        {
+          text: "ADMIN",
+          bg: { red: 0.937, green: 0.965, blue: 1 },
+          fg: { red: 0.114, green: 0.306, blue: 0.847 },
+        },
+        {
+          text: "TEAM MEMBER",
+          bg: { red: 0.945, green: 0.961, blue: 0.976 },
+          fg: { red: 0.2, green: 0.255, blue: 0.333 },
+        },
+      ];
+      for (const rule of roleRules) {
+        requests.push({
+          addConditionalFormatRule: {
+            rule: {
+              ranges: [
+                {
+                  sheetId,
+                  startRowIndex: 1,
+                  endRowIndex: 500,
+                  startColumnIndex: col,
+                  endColumnIndex: col + 1,
+                },
+              ],
+              booleanRule: {
+                condition: { type: "TEXT_EQ", values: [{ userEnteredValue: rule.text }] },
+                format: {
+                  backgroundColor: rule.bg,
+                  textFormat: { foregroundColor: rule.fg, bold: true },
+                },
+              },
+            },
+            index: 0,
+          },
+        });
+      }
+    }
+
+    if (options?.statusColumnIndex !== undefined) {
+      const col = options.statusColumnIndex;
+      const statusRules = [
+        {
+          text: "ACTIVE",
+          bg: { red: 0.925, green: 0.992, blue: 0.961 },
+          fg: { red: 0.016, green: 0.471, blue: 0.341 },
+        },
+        {
+          text: "INACTIVE",
+          bg: { red: 0.996, green: 0.953, blue: 0.78 },
+          fg: { red: 0.573, green: 0.251, blue: 0.055 },
+        },
+        {
+          text: "SUSPENDED",
+          bg: { red: 0.996, green: 0.949, blue: 0.949 },
+          fg: { red: 0.725, green: 0.11, blue: 0.11 },
+        },
+        {
+          text: "DELETED",
+          bg: { red: 0.996, green: 0.886, blue: 0.886 },
+          fg: { red: 0.6, green: 0.106, blue: 0.106 },
+        },
+      ];
+      for (const rule of statusRules) {
+        requests.push({
+          addConditionalFormatRule: {
+            rule: {
+              ranges: [
+                {
+                  sheetId,
+                  startRowIndex: 1,
+                  endRowIndex: 500,
+                  startColumnIndex: col,
+                  endColumnIndex: col + 1,
+                },
+              ],
+              booleanRule: {
+                condition: { type: "TEXT_EQ", values: [{ userEnteredValue: rule.text }] },
+                format: {
+                  backgroundColor: rule.bg,
+                  textFormat: { foregroundColor: rule.fg, bold: true },
+                },
+              },
+            },
+            index: 0,
+          },
+        });
+      }
+    }
+
+    if (options?.hideIdColumn) {
+      requests.push({
+        updateDimensionProperties: {
+          range: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 1 },
+          properties: { hiddenByUser: true },
+          fields: "hiddenByUser",
+        },
+      });
+    }
+
+    if (options?.hideTrailingColumnsFrom !== undefined && options.hideTrailingColumnsFrom < columnCount) {
+      requests.push({
+        updateDimensionProperties: {
+          range: {
+            sheetId,
+            dimension: "COLUMNS",
+            startIndex: options?.hideIdColumn ? 1 : 0,
+            endIndex: options.hideTrailingColumnsFrom,
+          },
+          properties: { hiddenByUser: false },
+          fields: "hiddenByUser",
+        },
+      });
+      requests.push({
+        updateDimensionProperties: {
+          range: {
+            sheetId,
+            dimension: "COLUMNS",
+            startIndex: options.hideTrailingColumnsFrom,
+            endIndex: columnCount,
+          },
+          properties: { hiddenByUser: true },
+          fields: "hiddenByUser",
+        },
+      });
+    }
 
     await sheetsApiRequest(
       `/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
       {
         ...options,
         method: "POST",
-        body: {
-          requests: [
-            {
-              updateSheetProperties: {
-                properties: {
-                  sheetId,
-                  gridProperties: { frozenRowCount: 1 },
-                },
-                fields: "gridProperties.frozenRowCount",
-              },
-            },
-            {
-              repeatCell: {
-                range: {
-                  sheetId,
-                  startRowIndex: 0,
-                  endRowIndex: 1,
-                  startColumnIndex: 0,
-                  endColumnIndex: columnCount,
-                },
-                cell: {
-                  userEnteredFormat: {
-                    backgroundColor: { red: 0.063, green: 0.09, blue: 0.169 },
-                    horizontalAlignment: "LEFT",
-                    verticalAlignment: "MIDDLE",
-                    textFormat: {
-                      foregroundColor: { red: 1, green: 1, blue: 1 },
-                      fontSize: 10,
-                      bold: true,
-                    },
-                  },
-                },
-                fields:
-                  "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
-              },
-            },
-            {
-              updateDimensionProperties: {
-                range: {
-                  sheetId,
-                  dimension: "ROWS",
-                  startIndex: 0,
-                  endIndex: 1,
-                },
-                properties: { pixelSize: 36 },
-                fields: "pixelSize",
-              },
-            },
-            {
-              repeatCell: {
-                range: {
-                  sheetId,
-                  startRowIndex: 1,
-                  endRowIndex: 1000,
-                  startColumnIndex: 0,
-                  endColumnIndex: columnCount,
-                },
-                cell: {
-                  userEnteredFormat: {
-                    verticalAlignment: "MIDDLE",
-                    wrapStrategy: "WRAP",
-                    textFormat: {
-                      foregroundColor: { red: 0.059, green: 0.09, blue: 0.165 },
-                      fontSize: 10,
-                    },
-                  },
-                },
-                fields: "userEnteredFormat(verticalAlignment,wrapStrategy,textFormat)",
-              },
-            },
-            {
-              autoResizeDimensions: {
-                dimensions: {
-                  sheetId,
-                  dimension: "COLUMNS",
-                  startIndex: 0,
-                  endIndex: columnCount,
-                },
-              },
-            },
-          ],
-        },
+        body: { requests },
       },
     );
   } catch {

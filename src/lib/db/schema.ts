@@ -59,7 +59,7 @@ export const MODELS: Record<ModelKey, ModelSpec> = {
     hasCreatedAt: true,
     hasUpdatedAt: true,
     columns: [
-      "id", "name", "email", "passwordHash", "phone", "designation", "department",
+      "id", "name", "email", "passwordHash", "savedPassword", "phone", "designation", "department",
       "joiningDate", "status", "roleId", "failedLoginAttempts", "lockedUntil",
       "lastLoginAt", "timezone", "notificationPrefs", "allowedModules",
       "mustChangePassword", "deletedAt", "createdAt", "updatedAt",

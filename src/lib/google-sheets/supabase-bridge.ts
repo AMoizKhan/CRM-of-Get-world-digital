@@ -902,6 +902,154 @@ async function applyUserRecord(
   return { action: "updated", recordId: existing.id };
 }
 
+export async function loadExistingFieldFingerprints(
+  sheetKey: SheetKey,
+): Promise<Map<string, string> | null> {
+  if (!isSupabaseDbConfigured()) return null;
+
+  if (sheetKey === "leads") {
+    const leads = await db.lead.findMany({
+      select: {
+        id: true,
+        name: true,
+        company: true,
+        email: true,
+        phone: true,
+        source: true,
+        estimatedBudget: true,
+        interestedService: true,
+        nextFollowUp: true,
+        status: true,
+        notes: true,
+        deletedAt: true,
+      },
+    });
+    const map = new Map<string, string>();
+    for (const l of leads) {
+      const fp = JSON.stringify([
+        str(l.name),
+        str(l.company),
+        str(l.email).toLowerCase(),
+        str(l.phone),
+        l.source,
+        l.estimatedBudget ? Number(l.estimatedBudget.toString()).toFixed(2) : "",
+        str(l.interestedService),
+        l.nextFollowUp ? l.nextFollowUp.toISOString().slice(0, 10) : "",
+        l.status,
+        str(l.notes),
+        l.deletedAt ? "1" : "0",
+      ]);
+      map.set(l.id, fp);
+    }
+    return map;
+  }
+
+  if (sheetKey === "clients") {
+    const clients = await db.client.findMany({
+      select: {
+        id: true,
+        name: true,
+        companyName: true,
+        email: true,
+        phone: true,
+        altPhone: true,
+        website: true,
+        country: true,
+        city: true,
+        address: true,
+        type: true,
+        status: true,
+        notes: true,
+        deletedAt: true,
+      },
+    });
+    const map = new Map<string, string>();
+    for (const c of clients) {
+      const fp = JSON.stringify([
+        str(c.name),
+        str(c.companyName),
+        str(c.email).toLowerCase(),
+        str(c.phone),
+        str(c.altPhone),
+        str(c.website),
+        str(c.country),
+        str(c.city),
+        str(c.address),
+        c.type,
+        c.status,
+        str(c.notes),
+        c.deletedAt ? "1" : "0",
+      ]);
+      map.set(c.id, fp);
+    }
+    return map;
+  }
+
+  if (sheetKey === "users") {
+    const users = await db.user.findMany({
+      select: { id: true, name: true, phone: true, designation: true, department: true },
+    });
+    const map = new Map<string, string>();
+    for (const u of users) {
+      map.set(
+        u.id,
+        JSON.stringify([str(u.name), str(u.phone), str(u.designation), str(u.department)]),
+      );
+    }
+    return map;
+  }
+
+  return null;
+}
+
+export function computeIncomingRecordFingerprint(sheetKey: SheetKey, record: SheetRecord): string | null {
+  if (sheetKey === "leads") {
+    const isDeleted = Boolean(str(record.deletedAt)) || str(record.status).toUpperCase() === "ARCHIVED";
+    const budget = parseMoneyNullable(record.estimatedBudget);
+    const nextFu = parseDateSafe(record.nextFollowUp);
+    return JSON.stringify([
+      str(record.name),
+      str(record.company),
+      str(record.email).toLowerCase(),
+      str(record.phone),
+      normalizeEnum(record.source, VALID_LEAD_SOURCES, "OTHER"),
+      budget ? Number(budget).toFixed(2) : "",
+      str(record.interestedService),
+      nextFu ? nextFu.toISOString().slice(0, 10) : "",
+      normalizeEnum(record.status, VALID_LEAD_STATUSES, "NEW"),
+      str(record.notes),
+      isDeleted ? "1" : "0",
+    ]);
+  }
+  if (sheetKey === "clients") {
+    const isDeleted = Boolean(str(record.deletedAt)) || str(record.status).toUpperCase() === "ARCHIVED";
+    return JSON.stringify([
+      str(record.name),
+      str(record.companyName),
+      str(record.email).toLowerCase(),
+      str(record.phone),
+      str(record.altPhone),
+      str(record.website),
+      str(record.country),
+      str(record.city),
+      str(record.address),
+      normalizeEnum(record.type, VALID_CLIENT_TYPES, "COMPANY"),
+      normalizeEnum(record.status, VALID_CLIENT_STATUSES, "ACTIVE"),
+      str(record.notes),
+      isDeleted ? "1" : "0",
+    ]);
+  }
+  if (sheetKey === "users") {
+    return JSON.stringify([
+      str(record.name),
+      str(record.phone),
+      str(record.designation),
+      str(record.department),
+    ]);
+  }
+  return null;
+}
+
 export async function applySheetRecordToSupabase(
   sheetKey: SheetKey,
   record: SheetRecord,
@@ -1119,26 +1267,49 @@ export async function loadSupabaseRecordsForSheetPush(sheetKey: SheetKey): Promi
   if (sheetKey === "users") {
     const users = await db.user.findMany({
       include: { role: { select: { name: true } } },
-      orderBy: { createdAt: "asc" },
+      orderBy: { name: "asc" },
     });
+    const statusRank = (u: (typeof users)[number]) => {
+      if (u.deletedAt) return 2;
+      if (u.status === "ACTIVE") return 0;
+      return 1;
+    };
+    const roleRank = (roleName?: string | null) => {
+      if (roleName === "SUPER_ADMIN") return 0;
+      if (roleName === "ADMIN") return 1;
+      return 2;
+    };
+    users.sort(
+      (a, b) =>
+        statusRank(a) - statusRank(b) ||
+        roleRank(a.role?.name) - roleRank(b.role?.name) ||
+        a.name.localeCompare(b.name),
+    );
+
     return users.map((u) => ({
       id: u.id,
       data: {
         name: u.name,
         email: u.email,
+        password: str(u.savedPassword),
         phone: str(u.phone),
-        role: u.role?.name ? u.role.name.replaceAll("_", " ") : "",
-        designation: str(u.designation),
-        department: str(u.department),
-        status: u.status,
+        role: u.role?.name ? u.role.name.replaceAll("_", " ") : "TEAM MEMBER",
+        designation: str(u.designation) || (u.role?.name === "SUPER_ADMIN" ? "Super Admin" : u.role?.name === "ADMIN" ? "Admin" : "Team Member"),
+        department: str(u.department) || "General",
+        status: u.deletedAt ? "DELETED" : u.status,
         allowedModules:
           u.role?.name === "SUPER_ADMIN"
             ? "ALL MODULES"
-            : Array.isArray(u.allowedModules)
-              ? u.allowedModules.join(", ")
-              : "Role defaults",
-        joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : "",
-        lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : "",
+            : Array.isArray(u.allowedModules) && u.allowedModules.length > 0
+              ? u.allowedModules.map((m) => String(m).replaceAll("_", " ")).join(", ")
+              : u.role?.name === "ADMIN"
+                ? "All CRM Modules (Admin)"
+                : "Assigned Role Modules",
+        joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : u.createdAt.toISOString().slice(0, 10),
+        lastLoginAt: u.lastLoginAt
+          ? `${u.lastLoginAt.toISOString().slice(0, 16).replace("T", " ")} UTC`
+          : "Never",
+        deletedAt: u.deletedAt ? u.deletedAt.toISOString() : "",
       },
     }));
   }

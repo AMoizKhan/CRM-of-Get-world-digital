@@ -41,6 +41,7 @@ import {
   updateRecipientEnrollmentAction,
 } from "@/actions/outreach";
 import { BrandedEmailPreviewCard, type PreviewBranding } from "@/components/outreach/email-preview-card";
+import { SheetRefreshButton } from "@/components/layout/sheet-refresh-button";
 import { LeadsDirectoryTab, type EnrichedLeadRow } from "@/components/outreach/leads-directory-tab";
 import { toast } from "@/components/ui/toaster";
 import type { EmailAccountStatus } from "@/lib/email";
@@ -305,6 +306,7 @@ export function OutreachWorkspace({
     followUp3Body: followUpCampaign.followUp3Body || DEFAULT_FOLLOWUP_3_BODY,
   });
 
+  const [campaignPreviewSearch, setCampaignPreviewSearch] = useState("");
   const [campaignPreviewKey, setCampaignPreviewKey] = useState<string>(firstValidLead?.key || "");
   const [campaignTestEmail, setCampaignTestEmail] = useState(senderEmail || branding.email);
 
@@ -444,7 +446,20 @@ export function OutreachWorkspace({
 
   const singleFilteredOptions = useMemo(() => {
     const q = singleSearch.trim().toLowerCase();
-    const list = recipients.filter((r) => {
+    return recipients.filter((r) => {
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        (r.companyName || "").toLowerCase().includes(q) ||
+        (r.email || "").toLowerCase().includes(q) ||
+        (r.phone || "").toLowerCase().includes(q)
+      );
+    });
+  }, [recipients, singleSearch]);
+
+  const campaignPreviewOptions = useMemo(() => {
+    const q = campaignPreviewSearch.trim().toLowerCase();
+    return recipients.filter((r) => {
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -452,8 +467,7 @@ export function OutreachWorkspace({
         (r.email || "").toLowerCase().includes(q)
       );
     });
-    return list.slice(0, 80);
-  }, [recipients, singleSearch]);
+  }, [recipients, campaignPreviewSearch]);
 
   const singleCtx = useMemo(
     () => ({
@@ -847,6 +861,12 @@ export function OutreachWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <SheetRefreshButton
+              sheet="leads"
+              label="Refresh Leads from Sheet"
+              className="h-8 px-3 text-xs font-semibold"
+              onSynced={() => router.refresh()}
+            />
             {canManage && emailAccount.configured ? (
               <button
                 type="button"
@@ -1052,7 +1072,12 @@ export function OutreachWorkspace({
 
               {/* Searchable Recipient Picker */}
               <div className="mt-4 space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">Recipient</label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-700">Recipient</label>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Showing {singleFilteredOptions.length} of {recipients.length} contact(s)
+                  </span>
+                </div>
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
@@ -1516,22 +1541,36 @@ export function OutreachWorkspace({
               </div>
 
               <div className="space-y-4 xl:col-span-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <Eye className="h-4 w-4 text-indigo-600" />
-                    Preview with lead
-                  </span>
-                  <select
-                    value={campaignPreviewKey}
-                    onChange={(e) => setCampaignPreviewKey(e.target.value)}
-                    className="h-8 max-w-[300px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800"
-                  >
-                    {recipients.slice(0, 80).map((r) => (
-                      <option key={r.key} value={r.key}>
-                        {r.name} {r.companyName ? `(${r.companyName})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                      <Eye className="h-4 w-4 text-indigo-600" />
+                      Preview with lead ({campaignPreviewOptions.length} of {recipients.length})
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={campaignPreviewSearch}
+                        onChange={(e) => setCampaignPreviewSearch(e.target.value)}
+                        placeholder="Search any lead..."
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2 text-xs text-slate-900"
+                      />
+                    </div>
+                    <select
+                      value={campaignPreviewKey}
+                      onChange={(e) => setCampaignPreviewKey(e.target.value)}
+                      className="h-8 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800"
+                    >
+                      {campaignPreviewOptions.map((r) => (
+                        <option key={r.key} value={r.key}>
+                          {r.name} {r.companyName ? `(${r.companyName})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <BrandedEmailPreviewCard
