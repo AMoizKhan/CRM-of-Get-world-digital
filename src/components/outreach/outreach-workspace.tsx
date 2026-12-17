@@ -182,20 +182,22 @@ export interface OutreachWorkspaceProps {
 }
 
 const TIMEZONES = [
-  "Asia/Karachi",
-  "America/New_York",
-  "America/Chicago",
-  "America/Los_Angeles",
-  "Europe/London",
-  "Asia/Dubai",
-  "UTC",
+  { value: "America/New_York", label: "US Eastern (New York)" },
+  { value: "America/Chicago", label: "US Central (Chicago)" },
+  { value: "America/Denver", label: "US Mountain (Denver)" },
+  { value: "America/Los_Angeles", label: "US Pacific (Los Angeles)" },
+  { value: "Asia/Karachi", label: "Pakistan (Karachi)" },
+  { value: "Europe/London", label: "United Kingdom (London)" },
+  { value: "Asia/Dubai", label: "United Arab Emirates (Dubai)" },
+  { value: "UTC", label: "UTC" },
 ];
 
-function fmtDateTime(iso: string | null) {
+function fmtDateTime(iso: string | null, timeZone?: string) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString(undefined, {
+    ...(timeZone ? { timeZone } : {}),
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -855,7 +857,7 @@ export function OutreachWorkspace({
 
             {isActive ? (
               <span className="text-xs text-slate-500">
-                Next run: <strong className="text-slate-800">{fmtDateTime(automation.nextScheduledRunIso)}</strong>
+                Next run: <strong className="text-slate-800">{fmtDateTime(automation.nextScheduledRunIso, automation.timezone)} ({automation.timezone})</strong>
               </span>
             ) : null}
           </div>
@@ -1385,12 +1387,12 @@ export function OutreachWorkspace({
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Next Scheduled Run</p>
                 <p className="mt-1 text-xs font-bold text-slate-900">
-                  {isActive ? fmtDateTime(automation.nextScheduledRunIso) : isPaused ? "Paused" : "Automation Off"}
+                  {isActive ? fmtDateTime(automation.nextScheduledRunIso, automation.timezone) : isPaused ? "Paused" : "Automation Off"}
                 </p>
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Last Run</p>
-                <p className="mt-1 text-xs font-bold text-slate-900">{fmtDateTime(automation.lastRunAtIso)}</p>
+                <p className="mt-1 text-xs font-bold text-slate-900">{fmtDateTime(automation.lastRunAtIso, automation.timezone)}</p>
               </div>
             </div>
           </div>
@@ -1459,8 +1461,8 @@ export function OutreachWorkspace({
                         className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900"
                       >
                         {TIMEZONES.map((tz) => (
-                          <option key={tz} value={tz}>
-                            {tz}
+                          <option key={tz.value} value={tz.value}>
+                            {tz.label}
                           </option>
                         ))}
                       </select>
@@ -1807,7 +1809,7 @@ export function OutreachWorkspace({
                               </td>
                               <td className="px-4 py-3">
                                 <span className={isDue ? "font-semibold text-amber-700" : "text-slate-700"}>
-                                  {fmtDateTime(e.followUpDueAt)}
+                                  {fmtDateTime(e.followUpDueAt, automation.timezone)}
                                 </span>
                                 {isDue ? (
                                   <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">

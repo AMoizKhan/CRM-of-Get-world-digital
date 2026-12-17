@@ -122,6 +122,54 @@ function getZonedParts(date: Date, timeZone: string): {
   };
 }
 
+/** Returns whether the runtime recognizes an IANA timezone identifier. */
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Converts a local wall-clock time in an IANA timezone to UTC.
+ *
+ * Offsets can change between now and a future date, so deriving a future
+ * timestamp from the current offset sends US campaigns an hour early/late
+ * around daylight-saving transitions. Iterating against Intl gives us the
+ * offset that applies to the target local time instead.
+ */
+export function zonedDateTimeToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): Date {
+  const safeTimeZone = isValidTimeZone(timeZone) ? timeZone : "UTC";
+  const desiredWallTime = Date.UTC(year, month - 1, day, hour, minute, 0);
+  let candidate = new Date(desiredWallTime);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const actual = getZonedParts(candidate, safeTimeZone);
+    const actualWallTime = Date.UTC(
+      actual.year,
+      actual.month - 1,
+      actual.day,
+      actual.hour,
+      actual.minute,
+      actual.second,
+    );
+    const difference = desiredWallTime - actualWallTime;
+    if (difference === 0) break;
+    candidate = new Date(candidate.getTime() + difference);
+  }
+
+  return candidate;
+}
+
 export function getLocalDateKey(date: Date, timeZone: string): string {
   const p = getZonedParts(date, timeZone);
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
@@ -129,11 +177,9 @@ export function getLocalDateKey(date: Date, timeZone: string): string {
 
 export function getStartOfLocalDayUtc(date: Date, timeZone: string): Date {
   const p = getZonedParts(date, timeZone);
-  // Compute timezone offset at this instant: utcMs - zonedWallAsUtcMs
-  const zonedWallUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  const offsetMs = zonedWallUtc - date.getTime();
-  const localMidnightAsUtc = Date.UTC(p.year, p.month - 1, p.day, 0, 0, 0);
-  return new Date(localMidnightAsUtc - offsetMs);
+  // Midnight can have a different UTC offset than the current time on a DST
+  // changeover day, so calculate the offset for midnight itself.
+  return zonedDateTimeToUtc(p.year, p.month, p.day, 0, 0, timeZone);
 }
 
 export function parseSendTime(sendTime: string): { hour: number; minute: number } {
@@ -161,14 +207,38 @@ export function computeNextScheduledRun(
   const p = getZonedParts(now, timeZone);
   const target = parseSendTime(sendTime);
 
-  const zonedWallUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  const offsetMs = zonedWallUtc - now.getTime();
-
   const currentMinutes = p.hour * 60 + p.minute;
   const targetMinutes = target.hour * 60 + target.minute;
 
   const moveToTomorrow = Boolean(options.quotaExhaustedToday) || currentMinutes >= targetMinutes;
   const dayOffset = moveToTomorrow ? 1 : 0;
-  const nextWallUtc = Date.UTC(p.year, p.month - 1, p.day + dayOffset, target.hour, target.minute, 0);
-  return new Date(nextWallUtc - offsetMs);
+  const nextDate = new Date(Date.UTC(p.year, p.month - 1, p.day + dayOffset));
+  return zonedDateTimeToUtc(
+    nextDate.getUTCFullYear(),
+    nextDate.getUTCMonth() + 1,
+    nextDate.getUTCDate(),
+    target.hour,
+    target.minute,
+    timeZone,
+  );
+}
+
+/** Schedules a later outreach step at the campaign's local send time. */
+export function addLocalCampaignDays(
+  from: Date,
+  days: number,
+  sendTime: string,
+  timeZone: string,
+): Date {
+  const local = getZonedParts(from, timeZone);
+  const target = parseSendTime(sendTime);
+  const futureDate = new Date(Date.UTC(local.year, local.month - 1, local.day + Math.max(1, days)));
+  return zonedDateTimeToUtc(
+    futureDate.getUTCFullYear(),
+    futureDate.getUTCMonth() + 1,
+    futureDate.getUTCDate(),
+    target.hour,
+    target.minute,
+    timeZone,
+  );
 }

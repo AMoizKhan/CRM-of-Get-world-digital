@@ -889,7 +889,7 @@ CREATE TABLE IF NOT EXISTS "OutreachCampaign" (
   "subjectTemplate" TEXT NOT NULL,
   "bodyTemplate" TEXT NOT NULL,
   "sendTime" TEXT NOT NULL DEFAULT '09:00',
-  "timezone" TEXT NOT NULL DEFAULT 'Asia/Karachi',
+  "timezone" TEXT NOT NULL DEFAULT 'America/New_York',
   "dailyLimit" INTEGER NOT NULL DEFAULT 50,
   "followUpDelayDays" INTEGER NOT NULL DEFAULT 3,
   "followUp2DelayDays" INTEGER NOT NULL DEFAULT 5,

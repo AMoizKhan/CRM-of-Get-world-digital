@@ -36,9 +36,11 @@ import {
   type EmailBrandSignature,
 } from "@/lib/outreach/template";
 import {
+  addLocalCampaignDays,
   computeNextScheduledRun,
   getStartOfLocalDayUtc,
   isAtOrPastDailySendTime,
+  isValidTimeZone,
   validateOutreachEmail,
 } from "@/lib/outreach/validation";
 import { can, canAny } from "@/lib/permissions/access";
@@ -51,7 +53,7 @@ export type AutomationStatus = "ACTIVE" | "PAUSED" | "DISABLED";
 const MAX_SEND_RETRIES = 3;
 const REAL_SMTP_DELAY_MS = 350;
 const STALE_PROCESSING_MS = 10 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_OUTREACH_TIMEZONE = "America/New_York";
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,7 +75,7 @@ export async function ensureDefaultOutreachCampaigns(): Promise<{
         subjectTemplate: DEFAULT_DAILY_SUBJECT,
         bodyTemplate: DEFAULT_DAILY_BODY,
         sendTime: "09:00",
-        timezone: "Asia/Karachi",
+        timezone: DEFAULT_OUTREACH_TIMEZONE,
         dailyLimit: 50,
         followUpDelayDays: 3,
         followUp2DelayDays: 5,
@@ -91,7 +93,7 @@ export async function ensureDefaultOutreachCampaigns(): Promise<{
         subjectTemplate: DEFAULT_FOLLOWUP_SUBJECT,
         bodyTemplate: DEFAULT_FOLLOWUP_BODY,
         sendTime: "09:00",
-        timezone: "Asia/Karachi",
+        timezone: DEFAULT_OUTREACH_TIMEZONE,
         dailyLimit: 50,
         followUpDelayDays: 3,
         followUp2DelayDays: 5,
@@ -515,7 +517,10 @@ export async function saveOutreachCampaignSettings(
   const followUp2DelayDays = Math.max(1, Math.min(90, Math.round(Number(input.followUp2DelayDays) || 5)));
   const followUp3DelayDays = Math.max(1, Math.min(90, Math.round(Number(input.followUp3DelayDays) || 7)));
   const sendTime = /^\d{2}:\d{2}$/.test(input.sendTime.trim()) ? input.sendTime.trim() : "09:00";
-  const timezone = input.timezone.trim() || "Asia/Karachi";
+  const timezone = input.timezone.trim() || DEFAULT_OUTREACH_TIMEZONE;
+  if (!isValidTimeZone(timezone)) {
+    throw new Error("Select a valid IANA timezone, such as America/New_York.");
+  }
 
   const saved = await db.outreachCampaign.update({
     where: { type },
@@ -1064,7 +1069,9 @@ export async function sendSingleOutreachEmail(
       ...(shouldScheduleFollowUp && existingEnrollment?.followUpStatus !== "SENT"
         ? {
             followUpStatus: "SCHEDULED" as OutreachFollowUpStatus,
-            followUpDueAt: existingEnrollment?.followUpDueAt ?? new Date(now.getTime() + delayDays * DAY_MS),
+            followUpDueAt:
+              existingEnrollment?.followUpDueAt ??
+              addLocalCampaignDays(now, delayDays, daily.sendTime, daily.timezone),
           }
         : {}),
     };
@@ -1562,7 +1569,9 @@ export async function runDailyOutreachBatch(options: {
       }
 
       const delayDays = Math.max(1, followup.followUpDelayDays || daily.followUpDelayDays || 3);
-      const followUpDueAt = enrollment.followUpDueAt ?? new Date(now.getTime() + delayDays * DAY_MS);
+      const followUpDueAt =
+        enrollment.followUpDueAt ??
+        addLocalCampaignDays(now, delayDays, daily.sendTime, daily.timezone);
       const nextFollowUpStatus: OutreachFollowUpStatus = enrollment.optedOut
         ? "STOPPED_OPTED_OUT"
         : enrollment.replied
@@ -1948,11 +1957,11 @@ export async function runFollowUpOutreachBatch(options: {
       if (nextStep === 1) {
         const delay2 = Math.max(1, followup.followUp2DelayDays || 5);
         nextStatus = "SCHEDULED";
-        nextDueAt = new Date(sentAt.getTime() + delay2 * DAY_MS);
+        nextDueAt = addLocalCampaignDays(sentAt, delay2, followup.sendTime, followup.timezone);
       } else if (nextStep === 2) {
         const delay3 = Math.max(1, followup.followUp3DelayDays || 7);
         nextStatus = "SCHEDULED";
-        nextDueAt = new Date(sentAt.getTime() + delay3 * DAY_MS);
+        nextDueAt = addLocalCampaignDays(sentAt, delay3, followup.sendTime, followup.timezone);
       }
 
       await db.outreachEnrollment.update({
