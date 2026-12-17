@@ -1300,7 +1300,7 @@ export function OutreachWorkspace({
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Vercel Cron runs automatically on the server (every 15 min) — sends up to {automation.dailyLimit}/day starting at {automation.sendTime} ({automation.timezone}) and continues remaining leads the next day.
+                  The server checks the outreach queue daily — sends up to {automation.dailyLimit}/day after {automation.sendTime} ({automation.timezone}) and continues remaining leads the next day.
                 </p>
               </div>
 
